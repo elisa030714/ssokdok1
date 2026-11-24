@@ -44,6 +44,7 @@ export interface ReadingPassage {
 export interface TriviaCard {
   id: string;
   subject: '사회' | '과학' | '예술' | '융합';
+  emoji: string;
   title: string;
   summary: string;
   detail: string;
@@ -66,6 +67,7 @@ export interface DebateComment {
 
 export interface DebateTopic {
   id: string;
+  emoji: string;
   title: string;
   category: string;
   background: string;
@@ -75,8 +77,15 @@ export interface DebateTopic {
   initialConCount: number;
 }
 
+export interface CareerInterviewQA {
+  question: string;
+  answer: string;
+}
+
 export interface CareerProfile {
   id: string;
+  emoji: string;
+  mentorName: string;
   title: string;
   field: string;
   tagline: string;
@@ -84,6 +93,7 @@ export interface CareerProfile {
   dailyTasks: string[];
   keySkills: string[];
   relatedSubjects: string[];
+  interview: CareerInterviewQA[];
   recommendedTopic: TopicCategory;
   xpReward: number;
 }
@@ -96,6 +106,7 @@ export interface CrosswordClue {
   answer: string;
   clue: string;
   category: string;
+  sourceHint: string; // 어느 지문/상식에서 배운 단어인지 표시
 }
 
 export interface CrosswordPuzzle {
@@ -138,6 +149,8 @@ export interface StudentProfile {
   lastActiveDate: string; // YYYY-MM-DD
   completedIds: string[];
   badges: string[];
+  email?: string;
+  isGoogleUser?: boolean;
 }
 
 export interface AIRecommendation {
@@ -148,4 +161,12 @@ export interface AIRecommendation {
   recommendedCategory: TopicCategory;
   recommendedDifficulty: DifficultyLevel;
   source: 'openai' | 'fallback';
+}
+
+export interface RewardCelebration {
+  title: string;
+  subtitle: string;
+  xpEarned: number;
+  leveledUpTo?: { level: number; title: string; emoji: string };
+  newBadge?: string;
 }

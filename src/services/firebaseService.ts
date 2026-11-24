@@ -1,6 +1,13 @@
 import { initializeApp, getApps } from 'firebase/app';
 import type { FirebaseApp } from 'firebase/app';
 import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
+import type { Auth } from 'firebase/auth';
+import {
   getFirestore,
   collection,
   doc,
@@ -28,8 +35,8 @@ import {
 } from '../data/sampleData';
 
 // ========================================================
-// Firebase 초기화 및 Firestore + localStorage 하이브리드 서비스
-// 환경 변수(.env)가 비어 있는 로컬/데모 환경에서도 안전하게 동작합니다.
+// Firebase 초기화 (Firestore + Google Auth 선택 지원)
+// 환경 변수(.env) 미설정 시 localStorage 모드로 안전하게 동작합니다.
 // ========================================================
 
 const firebaseConfig = {
@@ -43,6 +50,7 @@ const firebaseConfig = {
 
 let app: FirebaseApp | null = null;
 let db: Firestore | null = null;
+let auth: Auth | null = null;
 let isFirebaseConfigured = false;
 
 try {
@@ -53,12 +61,14 @@ try {
   ) {
     app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
     db = getFirestore(app);
+    auth = getAuth(app);
     isFirebaseConfigured = true;
   }
 } catch (error) {
   console.warn('[쏙독 Firebase] 초기화 실패, 로컬 모드로 전환합니다:', error);
   isFirebaseConfigured = false;
   db = null;
+  auth = null;
 }
 
 export function getStorageMode(): 'firebase' | 'local' {
@@ -97,14 +107,12 @@ export function normalizeDailyStudentState(profile: StudentProfile): StudentProf
     return profile;
   }
 
-  // 어제 날짜 계산
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
   const yStr = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(
     yesterday.getDate()
   ).padStart(2, '0')}`;
 
-  // 어제 활동했으면 streak 유지, 그 전이면 초기화(오늘 활동 시 1일부터 다시 시작)
   const nextStreak = profile.lastActiveDate === yStr ? profile.streakDays : 0;
 
   return {
@@ -113,6 +121,99 @@ export function normalizeDailyStudentState(profile: StudentProfile): StudentProf
     streakDays: nextStreak,
     lastActiveDate: today,
   };
+}
+
+// 선택형 Google 로그인 (Firebase 설정 시 실제 팝업 로그인, 미설정 시 안내 반환)
+export async function signInWithGoogleOptional(): Promise<{
+  ok: boolean;
+  profile?: StudentProfile;
+  message: string;
+}> {
+  if (!auth || !db) {
+    return {
+      ok: false,
+      message:
+        '현재 로컬 체험 모드입니다. .env에 Firebase 설정을 연결하고 Authentication > Google 로그인을 활성화하면 실제 구글 계정 연동이 동작합니다.',
+    };
+  }
+
+  try {
+    const provider = new GoogleAuthProvider();
+    const cred = await signInWithPopup(auth, provider);
+    const user = cred.user;
+    const docRef = doc(db, 'students', user.uid);
+    const snap = await getDoc(docRef);
+
+    let profile: StudentProfile;
+    if (snap.exists()) {
+      profile = normalizeDailyStudentState(snap.data() as StudentProfile);
+    } else {
+      profile = {
+        id: user.uid,
+        name: user.displayName || '쏙독 어린이',
+        grade: '5학년(표준)',
+        avatarEmoji: '🐶',
+        interests: ['과학·기술', '문학·인문'],
+        totalXp: 0,
+        todayXp: 0,
+        dailyGoalXp: 50,
+        streakDays: 1,
+        lastActiveDate: getTodayDateString(),
+        completedIds: [],
+        badges: ['첫 출석 환영'],
+        email: user.email || undefined,
+        isGoogleUser: true,
+      };
+      await setDoc(docRef, profile);
+    }
+
+    await saveStudentProfile(profile);
+    return {
+      ok: true,
+      profile,
+      message: `${profile.name}님, 구글 계정으로 연결되었어요!`,
+    };
+  } catch (error) {
+    console.warn('[쏙독 Google 로그인] 실패:', error);
+    return {
+      ok: false,
+      message: '구글 로그인 창이 닫혔거나 Firebase 콘솔에서 Google 로그인이 아직 활성화되지 않았어요.',
+    };
+  }
+}
+
+export async function signOutGoogleOptional(): Promise<void> {
+  if (auth) {
+    try {
+      await signOut(auth);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+// 간편 새 학생(내 이름) 만들기 - 로그인 없이도 초등학생이 자기 이름으로 바로 시작 가능
+export async function createQuickStudentProfile(
+  name: string,
+  grade: StudentProfile['grade'],
+  avatarEmoji: string
+): Promise<StudentProfile> {
+  const newProfile: StudentProfile = {
+    id: `student-${Date.now()}`,
+    name: name.trim() || '쏙독 친구',
+    grade,
+    avatarEmoji,
+    interests: ['과학·기술', '문학·인문'],
+    totalXp: 0,
+    todayXp: 0,
+    dailyGoalXp: 50,
+    streakDays: 1,
+    lastActiveDate: getTodayDateString(),
+    completedIds: [],
+    badges: ['첫 출석 환영'],
+  };
+  await saveStudentProfile(newProfile);
+  return newProfile;
 }
 
 // 학생 프로필 목록 불러오기
@@ -125,7 +226,6 @@ export async function fetchStudentProfiles(): Promise<StudentProfile[]> {
   try {
     const snap = await getDocs(collection(db, 'students'));
     if (snap.empty) {
-      // 초기 샘플 프로필을 Firestore에 시드
       await Promise.all(
         SAMPLE_STUDENTS.map((s) => setDoc(doc(db!, 'students', s.id), s))
       );
@@ -146,7 +246,7 @@ export async function saveStudentProfile(profile: StudentProfile): Promise<void>
   if (idx >= 0) {
     profiles[idx] = profile;
   } else {
-    profiles.push(profile);
+    profiles.unshift(profile);
   }
   writeLocalJson(LS_PROFILES_KEY, profiles);
 
@@ -188,7 +288,11 @@ export async function fetchLearningLogs(studentId: string): Promise<LearningLog[
 export async function recordLearningActivity(
   student: StudentProfile,
   logInput: Omit<LearningLog, 'id' | 'studentId' | 'createdAt'>
-): Promise<{ updatedStudent: StudentProfile; savedLog: LearningLog }> {
+): Promise<{
+  updatedStudent: StudentProfile;
+  savedLog: LearningLog;
+  newBadge?: string;
+}> {
   const nowIso = new Date().toISOString();
   const newLog: LearningLog = {
     ...logInput,
@@ -197,30 +301,24 @@ export async function recordLearningActivity(
     createdAt: nowIso,
   };
 
-  // 로컬 로그 저장
   const allLogs = readLocalJson<LearningLog[]>(LS_LOGS_KEY, []);
   allLogs.unshift(newLog);
   writeLocalJson(LS_LOGS_KEY, allLogs.slice(0, 200));
 
-  // 학생 XP, Streak, 완료 목록, 배지 갱신
   const today = getTodayDateString();
   const normalized = normalizeDailyStudentState(student);
-  const wasGoalReachedBefore = normalized.todayXp >= normalized.dailyGoalXp;
   const nextTodayXp = normalized.todayXp + logInput.xpEarned;
-  const isGoalReachedNow = nextTodayXp >= normalized.dailyGoalXp;
 
-  // 오늘 첫 활동이거나 일일 목표를 처음 달성하면 연속 학습일 +1 (단, 이미 오늘 streak가 반영되지 않은 경우)
   let nextStreak = normalized.streakDays;
   if (normalized.todayXp === 0 && logInput.xpEarned > 0) {
     nextStreak = Math.max(1, normalized.streakDays + 1);
-  } else if (!wasGoalReachedBefore && isGoalReachedNow && nextStreak === 0) {
-    nextStreak = 1;
   }
 
   const completedIds = normalized.completedIds.includes(logInput.targetId)
     ? normalized.completedIds
     : [...normalized.completedIds, logInput.targetId];
 
+  const prevBadges = new Set(normalized.badges);
   const badges = new Set(normalized.badges);
   if (completedIds.length >= 1) badges.add('첫 쏙독 완료');
   if (nextStreak >= 3) badges.add('3일 연속 학습');
@@ -228,6 +326,15 @@ export async function recordLearningActivity(
   if (normalized.totalXp + logInput.xpEarned >= 500) badges.add('문해력 마스터 500XP');
   if (logInput.activityType === 'crossword') badges.add('십자말풀이 정복');
   if (logInput.activityType === 'debate') badges.add('꼬마 토론왕');
+  if (logInput.activityType === 'career') badges.add('미래 꿈 탐험가');
+
+  let earnedNewBadge: string | undefined;
+  for (const b of badges) {
+    if (!prevBadges.has(b)) {
+      earnedNewBadge = b;
+      break;
+    }
+  }
 
   const updatedStudent: StudentProfile = {
     ...normalized,
@@ -251,10 +358,9 @@ export async function recordLearningActivity(
     }
   }
 
-  return { updatedStudent, savedLog: newLog };
+  return { updatedStudent, savedLog: newLog, newBadge: earnedNewBadge };
 }
 
-// 토론 투표 집계 타입
 export interface DebateVoteCounts {
   [topicId: string]: { pro: number; con: number };
 }
