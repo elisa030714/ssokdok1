@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Compass } from 'lucide-react';
 import type { CareerProfile, StudentProfile } from '../types/ssokdok';
+import { BUKDODUM_CITATION_TEXT } from '../data/sampleData';
 
 interface CareerViewProps {
   careers: CareerProfile[];
@@ -23,10 +24,9 @@ export const CareerView: React.FC<CareerViewProps> = ({
 
   return (
     <div className="max-w-3xl mx-auto space-y-5">
-      {/* 상단 직업 선택 카드 */}
       <div className="bg-white rounded-[28px] p-4 sm:p-5 border-2 border-[#e7e2d3] space-y-3">
         <h1 className="text-lg sm:text-xl font-black text-slate-900">
-          🧭 꿈 찾는 미래 직업 인터뷰
+          🧭 『북돋움』 단원 연계 진로 · 직업 인터뷰
         </h1>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {careers.map((career) => {
@@ -46,19 +46,24 @@ export const CareerView: React.FC<CareerViewProps> = ({
                   <span className="text-2xl">{career.emoji}</span>
                   {done && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
                 </div>
-                <p className="text-xs font-black text-slate-900 mt-1 truncate">{career.title}</p>
+                <p className="text-[11px] font-bold text-rose-700 mt-1">{career.unitConcept}</p>
+                <p className="text-xs font-black text-slate-900 truncate">{career.title}</p>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* 직업 소개 + 현직자 멘토 미니 인터뷰 */}
       <article className="bg-white rounded-[32px] p-6 sm:p-8 border-2 border-[#e7e2d3] space-y-6">
         <div className="space-y-2 border-b-2 border-slate-100 pb-4">
-          <span className="px-3 py-1 rounded-xl bg-rose-100 text-rose-800 text-xs font-extrabold">
-            {currentCareer.emoji} {currentCareer.field}
-          </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="px-3 py-1 rounded-xl bg-rose-100 text-rose-800 text-xs font-extrabold">
+              {currentCareer.emoji} {currentCareer.field} ({currentCareer.unitConcept})
+            </span>
+            <span className="text-[11px] text-slate-400 font-semibold">
+              {BUKDODUM_CITATION_TEXT} 연계
+            </span>
+          </div>
           <h2 className="text-2xl font-black text-slate-900 pt-1">{currentCareer.title}</h2>
           <p className="text-sm font-extrabold text-rose-700">{currentCareer.tagline}</p>
           <p className="text-base text-slate-700 leading-relaxed font-medium pt-1">
@@ -66,7 +71,6 @@ export const CareerView: React.FC<CareerViewProps> = ({
           </p>
         </div>
 
-        {/* 말풍선 형태의 직업군 미니 인터뷰 (계획서 핵심 반영!) */}
         <div className="space-y-3">
           <h3 className="text-base font-black text-slate-900">
             🎤 {currentCareer.mentorName}와의 미니 인터뷰!
@@ -77,9 +81,7 @@ export const CareerView: React.FC<CareerViewProps> = ({
                 key={idx}
                 className="p-4 rounded-2xl bg-[#faf8f2] border-2 border-[#e7e2d3] space-y-2"
               >
-                <p className="text-xs sm:text-sm font-black text-rose-700">
-                  Q. {qa.question}
-                </p>
+                <p className="text-xs sm:text-sm font-black text-rose-700">Q. {qa.question}</p>
                 <p className="text-sm text-slate-800 leading-relaxed font-medium bg-white p-3 rounded-xl">
                   💬 "{qa.answer}"
                 </p>
@@ -88,7 +90,6 @@ export const CareerView: React.FC<CareerViewProps> = ({
           </div>
         </div>
 
-        {/* 하는 일 & 관련 교과 요약 */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="p-4 rounded-2xl bg-slate-50 space-y-2">
             <p className="text-xs font-black text-slate-700">📌 주로 어떤 일을 하나요?</p>
@@ -100,7 +101,7 @@ export const CareerView: React.FC<CareerViewProps> = ({
           </div>
           <div className="p-4 rounded-2xl bg-slate-50 space-y-3">
             <div>
-              <p className="text-xs font-black text-slate-700 mb-1.5">✨ 이런 힘이 있으면 좋아요</p>
+              <p className="text-xs font-black text-slate-700 mb-1.5">✨ 필요한 핵심 역량</p>
               <div className="flex flex-wrap gap-1.5">
                 {currentCareer.keySkills.map((sk) => (
                   <span
@@ -113,7 +114,7 @@ export const CareerView: React.FC<CareerViewProps> = ({
               </div>
             </div>
             <div>
-              <p className="text-xs font-black text-slate-700 mb-1.5">🏫 학교에서 연결되는 과목</p>
+              <p className="text-xs font-black text-slate-700 mb-1.5">🏫 연계 학교 교과</p>
               <div className="flex flex-wrap gap-1.5">
                 {currentCareer.relatedSubjects.map((sub) => (
                   <span
@@ -128,7 +129,6 @@ export const CareerView: React.FC<CareerViewProps> = ({
           </div>
         </div>
 
-        {/* 하단 버튼 */}
         <div className="flex flex-col sm:flex-row gap-3 pt-2">
           <button
             onClick={() => onCompleteCareer(currentCareer)}
@@ -149,7 +149,7 @@ export const CareerView: React.FC<CareerViewProps> = ({
             className="px-5 py-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Compass className="w-4 h-4" />
-            <span>관련 글 읽으러 가기</span>
+            <span>북돋움 단원 지문 보러 가기</span>
           </button>
         </div>
       </article>

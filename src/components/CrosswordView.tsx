@@ -1,11 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import { CheckCircle2, HelpCircle, RotateCcw } from 'lucide-react';
-import type { CrosswordClue, CrosswordPuzzle, StudentProfile } from '../types/ssokdok';
+import type {
+  CrosswordClue,
+  CrosswordPuzzle,
+  QuestionAnswerDetail,
+  StudentProfile,
+} from '../types/ssokdok';
 
 interface CrosswordViewProps {
   puzzles: CrosswordPuzzle[];
   student: StudentProfile;
-  onCompleteCrossword: (puzzle: CrosswordPuzzle) => Promise<void>;
+  onCompleteCrossword: (
+    puzzle: CrosswordPuzzle,
+    answers: QuestionAnswerDetail[]
+  ) => Promise<void>;
 }
 
 interface CellMeta {
@@ -66,7 +74,6 @@ export const CrosswordView: React.FC<CrosswordViewProps> = ({
     setSolved(false);
   };
 
-  // 단어 보기(초등학생용 단어 주머니) 버튼 클릭 또는 직접 입력으로 칸 채우기
   const fillClueWithWord = (clue: CrosswordClue, word: string) => {
     const chars = Array.from(word.trim());
     const nextValues = { ...gridValues };
@@ -112,9 +119,26 @@ export const CrosswordView: React.FC<CrosswordViewProps> = ({
         }
       }
     }
+
     if (allCorrect && !solved) {
       setSolved(true);
-      await onCompleteCrossword(puzzle);
+      const clueAnswers: QuestionAnswerDetail[] = puzzle.clues.map((clue) => {
+        const userWord = Array.from(clue.answer)
+          .map((_, idx) => {
+            const r = clue.direction === 'across' ? clue.row : clue.row + idx;
+            const c = clue.direction === 'across' ? clue.col + idx : clue.col;
+            return (gridValues[`${r},${c}`] || '').trim();
+          })
+          .join('');
+        return {
+          questionId: `${clue.direction}-${clue.number}`,
+          question: `[${clue.direction === 'across' ? '가로' : '세로'} ${clue.number}번] ${clue.clue}`,
+          selectedAnswer: userWord,
+          correctAnswer: clue.answer,
+          isCorrect: userWord === clue.answer,
+        };
+      });
+      await onCompleteCrossword(puzzle, clueAnswers);
     }
   };
 
@@ -130,7 +154,6 @@ export const CrosswordView: React.FC<CrosswordViewProps> = ({
 
   return (
     <div className="max-w-4xl mx-auto space-y-5">
-      {/* 상단 퍼즐 선택 */}
       <div className="bg-white rounded-[28px] p-4 sm:p-5 border-2 border-[#e7e2d3] flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg sm:text-xl font-black text-slate-900">
@@ -158,7 +181,6 @@ export const CrosswordView: React.FC<CrosswordViewProps> = ({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* 왼쪽: 퍼즐판 + 선택한 문제 입력창 */}
         <section className="lg:col-span-6 bg-white rounded-[32px] p-6 border-2 border-[#e7e2d3] flex flex-col items-center space-y-5">
           <div className="w-full flex items-center justify-between">
             <span className="text-sm font-black text-violet-800">{puzzle.title}</span>
@@ -233,7 +255,6 @@ export const CrosswordView: React.FC<CrosswordViewProps> = ({
             )}
           </div>
 
-          {/* 지금 고른 문제 크게 보여주고 한 번에 단어 넣기 */}
           {activeClue && (
             <form
               onSubmit={handleApplyWord}
@@ -301,7 +322,6 @@ export const CrosswordView: React.FC<CrosswordViewProps> = ({
           )}
         </section>
 
-        {/* 오른쪽: 한눈에 보는 열쇠 목록 */}
         <section className="lg:col-span-6 bg-white rounded-[32px] p-6 border-2 border-[#e7e2d3] space-y-4">
           <h3 className="font-black text-base text-slate-900">🔑 문제를 터치해 보세요</h3>
           <div className="space-y-2">

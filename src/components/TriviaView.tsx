@@ -5,7 +5,11 @@ import type { StudentProfile, TriviaCard } from '../types/ssokdok';
 interface TriviaViewProps {
   triviaList: TriviaCard[];
   student: StudentProfile;
-  onCompleteTrivia: (card: TriviaCard) => Promise<void>;
+  onCompleteTrivia: (
+    card: TriviaCard,
+    selectedAnswer: string,
+    isCorrect: boolean
+  ) => Promise<void>;
   onGoNextCorner: () => void;
 }
 
@@ -30,15 +34,14 @@ export const TriviaView: React.FC<TriviaViewProps> = ({
   const handleCheckAnswer = async () => {
     if (!chosen || checkedCards[card.id]) return;
     setCheckedCards((prev) => ({ ...prev, [card.id]: true }));
-    await onCompleteTrivia(card);
+    await onCompleteTrivia(card, chosen, chosen === card.checkAnswer);
   };
 
   return (
     <div className="max-w-3xl mx-auto space-y-5">
-      {/* 상단 주제 탭 (한 번에 카드 하나씩만 집중해서 보기!) */}
       <div className="bg-white rounded-[28px] p-4 sm:p-5 border-2 border-[#e7e2d3] space-y-3">
         <div className="flex items-center justify-between">
-          <h1 className="text-lg sm:text-xl font-black text-slate-900">💡 1분 교과 상식 쏙!</h1>
+          <h1 className="text-lg sm:text-xl font-black text-slate-900">💡 『북돋움』 연계 교과 상식</h1>
           <span className="text-xs font-extrabold text-sky-700 bg-sky-50 px-3 py-1 rounded-xl">
             카드당 +{card.xpReward} XP
           </span>
@@ -62,24 +65,23 @@ export const TriviaView: React.FC<TriviaViewProps> = ({
                   <span className="text-xl">{item.emoji}</span>
                   {done && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
                 </div>
-                <p className="text-xs font-black text-slate-800 mt-1">{item.subject} 상식</p>
+                <p className="text-xs font-black text-slate-800 mt-1">
+                  {item.unitConcept || `${item.subject} 상식`}
+                </p>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* 선택된 상식 카드 크게 보기 */}
       <article className="bg-white rounded-[32px] p-6 sm:p-8 border-2 border-[#e7e2d3] space-y-6 shadow-xs">
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="px-3 py-1 rounded-xl bg-sky-100 text-sky-800 text-xs font-extrabold">
-              {card.emoji} {card.subject} 교과 연계
+              {card.emoji} {card.subject} · {card.unitConcept}
             </span>
-            {isCompleted && (
-              <span className="inline-flex items-center gap-1 text-xs font-extrabold text-emerald-600">
-                <CheckCircle2 className="w-4 h-4" /> 완료!
-              </span>
+            {card.sourceNote && (
+              <span className="text-[11px] text-slate-400 font-semibold">{card.sourceNote}</span>
             )}
           </div>
           <h2 className="text-2xl font-black text-slate-900 leading-snug pt-1">{card.title}</h2>
@@ -97,7 +99,6 @@ export const TriviaView: React.FC<TriviaViewProps> = ({
           </p>
         </div>
 
-        {/* 1초 확인 퀴즈 */}
         <div className="p-5 rounded-3xl bg-[#faf8f2] border-2 border-[#e7e2d3] space-y-4">
           <p className="font-black text-base text-slate-900">🎯 확인 퀴즈: {card.checkQuestion}</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -123,7 +124,7 @@ export const TriviaView: React.FC<TriviaViewProps> = ({
               onClick={handleCheckAnswer}
               className="btn-3d w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-black text-base shadow-[0_4px_0_#15803d] disabled:shadow-none cursor-pointer"
             >
-              정답 확인하고 +{card.xpReward} XP 받기!
+              {isCompleted ? '다시 확인하기' : `정답 확인하고 +${card.xpReward} XP 받기!`}
             </button>
           ) : (
             <div className="space-y-3">
@@ -149,7 +150,7 @@ export const TriviaView: React.FC<TriviaViewProps> = ({
                   onClick={onGoNextCorner}
                   className="flex-1 py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white font-extrabold text-sm flex items-center justify-center gap-1 cursor-pointer"
                 >
-                  <span>3단계: 십자말풀이 하러 가기</span>
+                  <span>십자말풀이 미니게임 하러 가기</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>

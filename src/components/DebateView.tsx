@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Send, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { Send, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
 import type { DebateComment, DebateTopic, StudentProfile } from '../types/ssokdok';
 import type { DebateVoteCounts } from '../services/firebaseService';
+import { fetchDebatePerspectiveFeedback } from '../services/openaiService';
 
 interface DebateViewProps {
   topics: DebateTopic[];
@@ -10,7 +11,12 @@ interface DebateViewProps {
   comments: DebateComment[];
   student: StudentProfile;
   onVote: (topicId: string, stance: '찬성' | '반대') => Promise<void>;
-  onAddComment: (topicId: string, stance: '찬성' | '반대', content: string) => Promise<void>;
+  onAddComment: (
+    topicId: string,
+    stance: '찬성' | '반대',
+    content: string,
+    aiFeedback?: string
+  ) => Promise<void>;
 }
 
 export const DebateView: React.FC<DebateViewProps> = ({
@@ -26,6 +32,7 @@ export const DebateView: React.FC<DebateViewProps> = ({
   const [stanceInput, setStanceInput] = useState<'찬성' | '반대'>('찬성');
   const [commentText, setCommentText] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [latestFeedback, setLatestFeedback] = useState<string | null>(null);
 
   const currentTopic = topics.find((t) => t.id === selectedTopicId) || topics[0];
   if (!currentTopic) return null;
@@ -44,30 +51,49 @@ export const DebateView: React.FC<DebateViewProps> = ({
     e.preventDefault();
     if (!commentText.trim()) return;
     setSubmitting(true);
-    await onAddComment(currentTopic.id, stanceInput, commentText.trim());
+    const trimmed = commentText.trim();
+    const feedback = await fetchDebatePerspectiveFeedback({
+      topicTitle: currentTopic.title,
+      stance: stanceInput,
+      opinion: trimmed,
+    });
+    setLatestFeedback(feedback);
+    await onAddComment(currentTopic.id, stanceInput, trimmed, feedback);
     setCommentText('');
     setSubmitting(false);
   };
 
   return (
     <div className="max-w-3xl mx-auto space-y-5">
-      {/* 주제 고르기 버튼 */}
       <div className="bg-white rounded-[28px] p-4 sm:p-5 border-2 border-[#e7e2d3] space-y-3">
-        <h1 className="text-lg sm:text-xl font-black text-slate-900">🗣️ 내 생각은 찬성? 반대?</h1>
+        <div className="flex items-center justify-between">
+          <h1 className="text-lg sm:text-xl font-black text-slate-900">
+            🗣️ 『북돋움』 생각 키우는 토론 거리
+          </h1>
+          <span className="text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg">
+            자투리 확장 활동
+          </span>
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           {topics.map((t) => {
             const active = t.id === currentTopic.id;
             return (
               <button
                 key={t.id}
-                onClick={() => setSelectedTopicId(t.id)}
+                onClick={() => {
+                  setSelectedTopicId(t.id);
+                  setLatestFeedback(null);
+                }}
                 className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer ${
                   active
                     ? 'bg-amber-50 border-amber-400'
                     : 'bg-[#faf8f2] border-transparent hover:border-slate-200'
                 }`}
               >
-                <span className="text-xl">{t.emoji}</span>
+                <div className="flex items-center justify-between text-[11px] font-extrabold text-amber-800">
+                  <span>{t.unitConcept}</span>
+                  <span>{t.emoji}</span>
+                </div>
                 <p className="text-xs font-black text-slate-800 mt-1 line-clamp-2">{t.title}</p>
               </button>
             );
@@ -75,12 +101,16 @@ export const DebateView: React.FC<DebateViewProps> = ({
         </div>
       </div>
 
-      {/* 토론 본문 & 큼직한 투표 카드 */}
       <section className="bg-white rounded-[32px] p-6 sm:p-8 border-2 border-[#e7e2d3] space-y-6">
         <div className="space-y-2">
-          <span className="px-3 py-1 rounded-xl bg-amber-100 text-amber-900 text-xs font-extrabold">
-            {currentTopic.emoji} {currentTopic.category}
-          </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="px-3 py-1 rounded-xl bg-amber-100 text-amber-900 text-xs font-extrabold">
+              {currentTopic.emoji} {currentTopic.category}
+            </span>
+            <span className="text-[11px] text-slate-400 font-semibold">
+              {currentTopic.sourceNote}
+            </span>
+          </div>
           <h2 className="text-xl sm:text-2xl font-black text-slate-900 leading-snug pt-1">
             {currentTopic.title}
           </h2>
@@ -89,10 +119,9 @@ export const DebateView: React.FC<DebateViewProps> = ({
           </p>
         </div>
 
-        {/* 양쪽 생각 비교 */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-200 space-y-2">
-            <p className="text-sm font-black text-emerald-800">👍 찬성하는 친구들의 이유</p>
+            <p className="text-sm font-black text-emerald-800">👍 찬성 측 근거</p>
             <ul className="text-xs sm:text-sm text-slate-700 space-y-1.5 list-disc pl-4 font-medium">
               {currentTopic.proPoints.map((pt, i) => (
                 <li key={i}>{pt}</li>
@@ -100,7 +129,7 @@ export const DebateView: React.FC<DebateViewProps> = ({
             </ul>
           </div>
           <div className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-200 space-y-2">
-            <p className="text-sm font-black text-rose-800">👎 반대하는 친구들의 이유</p>
+            <p className="text-sm font-black text-rose-800">👎 반대 측 근거</p>
             <ul className="text-xs sm:text-sm text-slate-700 space-y-1.5 list-disc pl-4 font-medium">
               {currentTopic.conPoints.map((pt, i) => (
                 <li key={i}>{pt}</li>
@@ -109,7 +138,6 @@ export const DebateView: React.FC<DebateViewProps> = ({
           </div>
         </div>
 
-        {/* 큰 투표 버튼 & 줄다리기 막대 */}
         <div className="space-y-3 pt-1">
           <div className="grid grid-cols-2 gap-3">
             <button
@@ -157,14 +185,13 @@ export const DebateView: React.FC<DebateViewProps> = ({
           </div>
         </div>
 
-        {/* 한 줄 내 생각 쓰기 (+15 XP) */}
         <form
           onSubmit={handleSubmitComment}
           className="p-4 rounded-2xl bg-[#faf8f2] border-2 border-[#e7e2d3] space-y-3"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-black text-slate-700">
-              {student.avatarEmoji} {student.name}의 한 줄 생각 남기기 (+15 XP)
+              {student.avatarEmoji} {student.name}의 근거 있는 의견 쓰기 (+15 XP)
             </span>
             <div className="flex gap-1.5">
               {(['찬성', '반대'] as const).map((s) => (
@@ -190,7 +217,7 @@ export const DebateView: React.FC<DebateViewProps> = ({
               type="text"
               value={commentText}
               onChange={(e) => setCommentText(e.target.value)}
-              placeholder="내 생각과 이유를 편하게 적어 보세요!"
+              placeholder="내 생각과 까닭을 한 줄로 적어 보세요!"
               className="flex-1 text-sm font-semibold px-4 py-3 rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-amber-400"
             />
             <button
@@ -199,14 +226,24 @@ export const DebateView: React.FC<DebateViewProps> = ({
               className="px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:bg-slate-300 text-white font-black text-xs flex items-center gap-1 cursor-pointer"
             >
               <Send className="w-4 h-4" />
-              <span>올리기</span>
+              <span>{submitting ? '분석 중...' : '올리기'}</span>
             </button>
           </div>
         </form>
 
-        {/* 또래 친구들 생각 목록 */}
+        {/* AI 토론 관점 피드백 */}
+        {latestFeedback && (
+          <div className="p-4 rounded-2xl bg-sky-50 border-2 border-sky-200 text-xs sm:text-sm text-slate-800 space-y-1">
+            <p className="font-black text-sky-800 flex items-center gap-1">
+              <Sparkles className="w-4 h-4 text-sky-600" />
+              <span>AI 토론 코치의 관점 넓히기 피드백</span>
+            </p>
+            <p className="leading-relaxed font-medium">{latestFeedback}</p>
+          </div>
+        )}
+
         <div className="space-y-2.5">
-          <p className="text-sm font-black text-slate-800">💬 또래 친구들의 생각 ({topicComments.length})</p>
+          <p className="text-sm font-black text-slate-800">💬 또래 친구들의 의견 ({topicComments.length})</p>
           <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
             {topicComments.map((cmt) => (
               <div

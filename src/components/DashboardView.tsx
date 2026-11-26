@@ -1,30 +1,40 @@
 import React, { useState } from 'react';
 import {
   CheckCircle2,
+  CheckSquare,
   ChevronDown,
   ChevronUp,
   Flame,
+  Lock,
   Play,
   SlidersHorizontal,
   Sparkles,
+  Unlock,
 } from 'lucide-react';
 import type {
   AIRecommendation,
+  DailyRoutineProgress,
   DifficultyLevel,
   LearningLog,
   MainTab,
+  ReadingPassage,
   StudentProfile,
   TopicCategory,
 } from '../types/ssokdok';
-import { getLevelInfo } from '../data/sampleData';
+import { BUKDODUM_CITATION_TEXT, getLevelInfo } from '../data/sampleData';
 
 interface DashboardViewProps {
   student: StudentProfile;
   logs: LearningLog[];
+  currentPassage: ReadingPassage;
+  routineProgress: DailyRoutineProgress;
+  isUnlocked: boolean;
   recommendation: AIRecommendation | null;
   loadingRec: boolean;
   onRefreshRecommendation: () => void;
   onNavigate: (tab: MainTab) => void;
+  onJumpToRoutineStep: (step: 'read' | 'vocab' | 'quiz') => void;
+  onOpenFinishSummary: () => void;
   onChangeDifficulty: (level: DifficultyLevel) => void;
   onToggleInterest: (category: TopicCategory) => void;
 }
@@ -41,10 +51,15 @@ const ALL_TOPICS: { name: TopicCategory; emoji: string }[] = [
 export const DashboardView: React.FC<DashboardViewProps> = ({
   student,
   logs,
+  currentPassage,
+  routineProgress,
+  isUnlocked,
   recommendation,
   loadingRec,
   onRefreshRecommendation,
   onNavigate,
+  onJumpToRoutineStep,
+  onOpenFinishSummary,
   onChangeDifficulty,
   onToggleInterest,
 }) => {
@@ -52,105 +67,128 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [showHistory, setShowHistory] = useState(false);
 
   const levelInfo = getLevelInfo(student.totalXp);
-  const dailyPercent = Math.min(100, Math.round((student.todayXp / student.dailyGoalXp) * 100));
+  const dailyPercent = Math.min(
+    100,
+    Math.round((student.todayXp / Math.max(1, student.dailyGoalXp)) * 100)
+  );
 
-  // 오늘 어떤 활동을 완료했는지 확인 (듀오링고식 3단계 루틴 징검다리용)
-  const hasDoneReading =
-    logs.some((l) => l.activityType === 'reading') ||
-    student.completedIds.some((id) => id.startsWith('passage-') || id.startsWith('ai-'));
-  const hasDoneTrivia =
-    logs.some((l) => l.activityType === 'trivia') ||
-    student.completedIds.some((id) => id.startsWith('trivia-'));
-  const hasDoneGameOrDebate =
-    logs.some((l) => l.activityType === 'crossword' || l.activityType === 'debate') ||
-    student.completedIds.some((id) => id.startsWith('cw-'));
-
-  // 편독 방지를 위한 5대 분야 독서 스탬프 집계 (계획서 취지: 관심 분야 편중 해소)
   const readCategories = new Set(
     logs.map((l) => l.category).filter(Boolean) as string[]
   );
 
-  const routineSteps: {
-    step: number;
+  // 5분 기본 루틴 (필수 순차 1~3단계)
+  const coreSteps: {
+    stepNum: number;
+    stepKey: 'read' | 'vocab' | 'quiz';
+    emoji: string;
+    title: string;
+    desc: string;
+    done: boolean;
+    canEnter: boolean;
+  }[] = [
+    {
+      stepNum: 1,
+      stepKey: 'read',
+      emoji: '📖',
+      title: '짧은 글 읽기',
+      desc: `${currentPassage.unitNumber}단원 '${currentPassage.unitConcept}' 본문 읽기`,
+      done: routineProgress.step1ReadDone,
+      canEnter: true,
+    },
+    {
+      stepNum: 2,
+      stepKey: 'vocab',
+      emoji: '🔍',
+      title: '어휘·한자어 확인',
+      desc: '지문 속 핵심 어휘·한자어 어원·비유 풀이 확인',
+      done: routineProgress.step2VocabDone,
+      canEnter: routineProgress.step1ReadDone,
+    },
+    {
+      stepNum: 3,
+      stepKey: 'quiz',
+      emoji: '✏️',
+      title: '맥락 이해 퀴즈',
+      desc: '객관식·OX 퀴즈 풀고 해설 확인하기',
+      done: routineProgress.step3QuizDone,
+      canEnter: routineProgress.step1ReadDone && routineProgress.step2VocabDone,
+    },
+  ];
+
+  // 자투리 확장 활동 (1~3단계 모두 완료 시 잠금 해제)
+  const extensionItems: {
+    tab: MainTab;
     emoji: string;
     title: string;
     desc: string;
     xp: string;
-    done: boolean;
-    tab: MainTab;
     accent: string;
   }[] = [
     {
-      step: 1,
-      emoji: '📖',
-      title: '오늘의 짧은 글 읽기',
-      desc: '어려운 단어·한자어를 톡톡 누르고 퀴즈 풀기',
-      xp: '+30 XP',
-      done: hasDoneReading,
-      tab: 'reading',
-      accent: 'border-emerald-300 bg-emerald-50/70',
-    },
-    {
-      step: 2,
-      emoji: '💡',
-      title: '1분 교과 상식 쏙!',
-      desc: '사회·과학·예술 재미있는 배경지식 채우기',
-      xp: '+15 XP',
-      done: hasDoneTrivia,
-      tab: 'trivia',
-      accent: 'border-sky-300 bg-sky-50/70',
-    },
-    {
-      step: 3,
+      tab: 'crossword',
       emoji: '🧩',
       title: '십자말풀이 미니게임',
-      desc: '오늘 배운 어휘를 게임으로 신나게 복습하기',
+      desc: '북돋움 단원 핵심 어휘를 가로·세로 퍼즐로 복습',
       xp: '+25 XP',
-      done: hasDoneGameOrDebate,
-      tab: 'crossword',
-      accent: 'border-violet-300 bg-violet-50/70',
+      accent: 'hover:border-violet-400',
+    },
+    {
+      tab: 'debate',
+      emoji: '🗣️',
+      title: '생각 키우는 토론 거리',
+      desc: '단원 논제 찬반 투표 & AI 토론 관점 피드백',
+      xp: '+15 XP',
+      accent: 'hover:border-amber-400',
+    },
+    {
+      tab: 'career',
+      emoji: '🧭',
+      title: '진로 및 직업 인터뷰',
+      desc: '단원 주제와 연결된 현직 멘토 Q&A 탐구',
+      xp: '+20 XP',
+      accent: 'hover:border-rose-400',
+    },
+    {
+      tab: 'trivia',
+      emoji: '💡',
+      title: '교과 연계 1분 상식',
+      desc: '배경지식을 넓히는 융합 상식 카드 & 퀴즈',
+      xp: '+15 XP',
+      accent: 'hover:border-sky-400',
     },
   ];
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
-      {/* 1. 한눈에 보이는 내 상태 & 오늘의 목표 바 */}
-      <section className="rounded-[28px] bg-gradient-to-r from-emerald-500 to-teal-500 text-white p-6 sm:p-7 shadow-md">
+      {/* 1. 상단 히어로 배너 */}
+      <section className="rounded-[28px] bg-gradient-to-r from-emerald-600 to-teal-500 text-white p-6 sm:p-7 shadow-md">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-          <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-3xl bg-white/20 flex items-center justify-center text-4xl shrink-0">
-              {student.avatarEmoji}
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/20 text-xs font-extrabold">
+              <span>📘 {BUKDODUM_CITATION_TEXT}</span>
             </div>
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-xs font-extrabold">
-                <span>
-                  {levelInfo.emoji} Lv.{levelInfo.level} {levelInfo.title}
-                </span>
-                <span>·</span>
-                <span>{student.grade}</span>
-              </div>
-              <h1 className="text-xl sm:text-2xl font-black">
-                {student.name}의 오늘 쏙독 미션!
-              </h1>
-              <p className="text-xs sm:text-sm text-emerald-50 font-semibold">
-                {dailyPercent >= 100
-                  ? '🎉 와아! 오늘 목표를 달성했어요! 내일도 만나요!'
-                  : `오늘 목표까지 ${Math.max(0, student.dailyGoalXp - student.todayXp)} XP 남았어요!`}
-              </p>
-            </div>
+            <h1 className="text-xl sm:text-2xl font-black">
+              {student.avatarEmoji} {student.name}의 아침 쏙독 루틴
+            </h1>
+            <p className="text-xs sm:text-sm text-emerald-50 font-semibold">
+              {levelInfo.emoji} Lv.{levelInfo.level} {levelInfo.title} · 누적 {student.totalXp} XP ·{' '}
+              {isUnlocked
+                ? '🔓 모든 자투리 확장 활동이 열렸어요!'
+                : '필수 1~3단계를 완료하면 확장 활동이 열려요!'}
+            </p>
           </div>
 
-          <div className="bg-white text-slate-800 rounded-2xl p-4 sm:min-w-[220px] space-y-2 shadow-xs">
+          <div className="bg-white text-slate-800 rounded-2xl p-4 sm:min-w-[230px] space-y-2 shadow-xs">
             <div className="flex items-center justify-between text-xs font-extrabold">
               <span className="flex items-center gap-1 text-orange-600">
                 <Flame className="w-4 h-4 fill-orange-500 text-orange-500" />
                 {student.streakDays}일 연속
               </span>
               <span className="text-emerald-700">
-                {student.todayXp} / {student.dailyGoalXp} XP
+                오늘 {student.todayXp} / {student.dailyGoalXp} XP ({dailyPercent}%)
               </span>
             </div>
-            <div className="w-full h-3.5 bg-slate-100 rounded-full overflow-hidden">
+            <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
               <div
                 className="h-full bg-emerald-500 rounded-full transition-all duration-500"
                 style={{ width: `${dailyPercent}%` }}
@@ -160,41 +198,57 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
-      {/* 2. 듀오링고 스타일: 오늘의 3단계 쏙독 징검다리 (핵심 화면!) */}
+      {/* 2. [5분 기본 루틴] 순차 1~3단계 */}
       <section className="bg-white rounded-[28px] p-6 border-2 border-[#e7e2d3] space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg sm:text-xl font-black text-slate-900">
-              🚀 순서대로 톡톡! 오늘의 5분 코스
+            <span className="text-xs font-black text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-lg">
+              STEP A · 필수 코스
+            </span>
+            <h2 className="text-lg sm:text-xl font-black text-slate-900 mt-1">
+              🚀 5분 기본 루틴 (1~3단계 순차 진행)
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 font-medium">
-              1번부터 차례대로 눌러서 오늘의 별(XP)을 모아 보세요.
-            </p>
           </div>
+          <span className="text-xs font-bold text-slate-500">
+            현재 단원: {currentPassage.title}
+          </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-          {routineSteps.map((item) => (
+          {coreSteps.map((item) => (
             <button
-              key={item.step}
-              onClick={() => onNavigate(item.tab)}
+              key={item.stepNum}
+              onClick={() => {
+                if (item.canEnter) {
+                  onJumpToRoutineStep(item.stepKey);
+                } else {
+                  const firstMissing = !routineProgress.step1ReadDone ? 'read' : 'vocab';
+                  onJumpToRoutineStep(firstMissing);
+                }
+              }}
               className={`btn-3d text-left p-5 rounded-3xl border-2 transition-all flex flex-col justify-between gap-4 cursor-pointer ${
                 item.done
-                  ? 'bg-slate-50 border-emerald-400'
-                  : `${item.accent} hover:scale-[1.01] shadow-xs`
+                  ? 'bg-emerald-50/70 border-emerald-400'
+                  : item.canEnter
+                  ? 'bg-[#faf8f2] border-emerald-500 shadow-xs'
+                  : 'bg-slate-50 border-slate-200 opacity-80'
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="px-2.5 py-1 rounded-xl bg-white text-xs font-black text-slate-700 shadow-2xs">
-                  {item.step}단계
+                <span className="px-2.5 py-1 rounded-xl bg-white text-xs font-black text-slate-700 border border-slate-100">
+                  {item.stepNum}단계
                 </span>
                 {item.done ? (
                   <span className="inline-flex items-center gap-1 text-xs font-extrabold text-emerald-600">
-                    <CheckCircle2 className="w-4 h-4" /> 완료!
+                    <CheckCircle2 className="w-4 h-4" /> 완료
+                  </span>
+                ) : item.canEnter ? (
+                  <span className="text-xs font-extrabold text-emerald-700 bg-white px-2.5 py-0.5 rounded-lg">
+                    진행 가능
                   </span>
                 ) : (
-                  <span className="text-xs font-extrabold text-emerald-700 bg-white px-2.5 py-1 rounded-xl">
-                    {item.xp}
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-400">
+                    <Lock className="w-3.5 h-3.5" /> 이전 단계 필요
                   </span>
                 )}
               </div>
@@ -205,61 +259,80 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <p className="text-xs text-slate-600 leading-relaxed">{item.desc}</p>
               </div>
 
-              <div className="w-full py-2.5 rounded-xl bg-white font-extrabold text-xs text-center text-slate-800 flex items-center justify-center gap-1 shadow-2xs">
+              <div className="w-full py-2.5 rounded-xl bg-white font-extrabold text-xs text-center text-slate-800 flex items-center justify-center gap-1 border border-slate-200">
                 <Play className="w-3.5 h-3.5 fill-emerald-600 text-emerald-600" />
-                <span>{item.done ? '한 번 더 해보기' : '지금 시작하기'}</span>
+                <span>{item.done ? '다시 보기' : item.canEnter ? '지금 시작하기' : '순서대로 시작'}</span>
               </div>
             </button>
           ))}
         </div>
       </section>
 
-      {/* 3. 더 신나는 교양 놀이터 (찬반 투표 & 직업 인터뷰 큰 버튼 2개) */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <button
-          onClick={() => onNavigate('debate')}
-          className="btn-3d text-left bg-white hover:border-amber-400 border-2 border-[#e7e2d3] rounded-[28px] p-5 flex items-center gap-4 cursor-pointer"
-        >
-          <div className="w-14 h-14 rounded-2xl bg-amber-100 flex items-center justify-center text-3xl shrink-0">
-            🗣️
+      {/* 3. [자투리 확장 활동] (1~3단계 완료 시 잠금 해제!) */}
+      <section className="bg-white rounded-[28px] p-6 border-2 border-[#e7e2d3] space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span
+              className={`text-xs font-black px-2.5 py-0.5 rounded-lg ${
+                isUnlocked
+                  ? 'bg-violet-100 text-violet-800'
+                  : 'bg-amber-100 text-amber-900'
+              }`}
+            >
+              {isUnlocked ? '🔓 잠금 해제 완료!' : '🔒 1~3단계 완료 시 자동 해제'}
+            </span>
+            <h2 className="text-lg sm:text-xl font-black text-slate-900 mt-1">
+              ✨ 자투리 확장 활동 (심화 복습 & 생각 넓히기)
+            </h2>
           </div>
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <h3 className="font-black text-base text-slate-900">또래 생각 찬반 투표</h3>
-              <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-amber-50 text-amber-700">
-                +15 XP
-              </span>
-            </div>
-            <p className="text-xs text-slate-500">
-              내 생각은 찬성? 반대? 친구들의 의견도 구경해요!
-            </p>
-          </div>
-        </button>
+          {isUnlocked ? (
+            <span className="inline-flex items-center gap-1 text-xs font-extrabold text-emerald-600">
+              <Unlock className="w-4 h-4" /> 모든 코너 자유 이용 가능
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700">
+              <Lock className="w-4 h-4" /> 클릭하면 미완료 단계로 안내해요
+            </span>
+          )}
+        </div>
 
-        <button
-          onClick={() => onNavigate('career')}
-          className="btn-3d text-left bg-white hover:border-rose-400 border-2 border-[#e7e2d3] rounded-[28px] p-5 flex items-center gap-4 cursor-pointer"
-        >
-          <div className="w-14 h-14 rounded-2xl bg-rose-100 flex items-center justify-center text-3xl shrink-0">
-            🧭
-          </div>
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <h3 className="font-black text-base text-slate-900">꿈 찾는 직업 인터뷰</h3>
-              <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-rose-50 text-rose-700">
-                +20 XP
-              </span>
-            </div>
-            <p className="text-xs text-slate-500">
-              멋진 미래 직업 멘토들의 생생한 인터뷰를 만나 봐요!
-            </p>
-          </div>
-        </button>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {extensionItems.map((ext) => (
+            <button
+              key={ext.tab}
+              onClick={() => onNavigate(ext.tab)}
+              className={`btn-3d text-left p-5 rounded-3xl border-2 transition-all flex items-center gap-4 cursor-pointer ${
+                isUnlocked
+                  ? `bg-[#faf8f2] border-[#e7e2d3] ${ext.accent}`
+                  : 'bg-slate-50 border-dashed border-slate-300 opacity-85 hover:border-amber-400'
+              }`}
+            >
+              <div className="relative w-14 h-14 rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-3xl shrink-0">
+                <span>{ext.emoji}</span>
+                {!isUnlocked && (
+                  <span className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-xs">
+                    <Lock className="w-3.5 h-3.5" />
+                  </span>
+                )}
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-black text-sm sm:text-base text-slate-900 truncate">
+                    {ext.title}
+                  </h3>
+                  <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-700 shrink-0">
+                    {ext.xp}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 line-clamp-1">{ext.desc}</p>
+              </div>
+            </button>
+          ))}
+        </div>
       </section>
 
-      {/* 4. AI 코치 응원 말풍선 & 편독 방지 골고루 도장판 */}
+      {/* 4. AI 코치 추천 + 편독 방지 도장판 + 하단 '학습 종료' 버튼 */}
       <section className="bg-white rounded-[28px] p-5 sm:p-6 border-2 border-[#e7e2d3] space-y-5">
-        {/* AI 코치 말풍선 */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-sky-50 border border-sky-200">
           <div className="flex items-start gap-3">
             <div className="w-11 h-11 rounded-2xl bg-white flex items-center justify-center text-2xl shrink-0 shadow-2xs">
@@ -267,17 +340,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-black text-sky-800">AI 쏙독 코치의 추천</span>
+                <span className="text-xs font-black text-sky-800">AI 쏙독 코치의 학습 가이드</span>
                 <button
                   onClick={onRefreshRecommendation}
                   disabled={loadingRec}
                   className="text-[11px] font-bold text-sky-600 underline cursor-pointer"
                 >
-                  {loadingRec ? '생각 중...' : '새로고침'}
+                  {loadingRec ? '분석 중...' : '새로고침'}
                 </button>
               </div>
               <p className="text-xs sm:text-sm font-semibold text-slate-700 leading-relaxed">
-                {recommendation?.summary || '좋아하는 주제부터 시작해 다양한 분야로 넓혀 가 봐요!'}
+                {recommendation?.summary}
               </p>
             </div>
           </div>
@@ -286,15 +359,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-sky-200 text-xs font-extrabold text-slate-700 hover:bg-sky-100 cursor-pointer"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>내 수준·관심사 바꾸기</span>
+            <span>수준·관심사 설정</span>
           </button>
         </div>
 
-        {/* 접이식 수준 & 관심사 설정 (평소엔 숨겨서 화면을 깔끔하게 유지!) */}
         {showLevelCustomize && (
           <div className="p-4 rounded-2xl bg-[#faf8f2] border border-[#e7e2d3] space-y-4">
             <div className="space-y-2">
-              <p className="text-xs font-extrabold text-slate-600">내 학년(난이도) 고르기</p>
+              <p className="text-xs font-extrabold text-slate-600">학년 난이도</p>
               <div className="flex flex-wrap gap-2">
                 {ALL_LEVELS.map((lv) => (
                   <button
@@ -312,7 +384,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
             <div className="space-y-2">
-              <p className="text-xs font-extrabold text-slate-600">좋아하는 주제 고르기</p>
+              <p className="text-xs font-extrabold text-slate-600">관심 분야</p>
               <div className="flex flex-wrap gap-2">
                 {ALL_TOPICS.map((t) => {
                   const active = student.interests.includes(t.name);
@@ -335,17 +407,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         )}
 
-        {/* 편독 방지! 5대 분야 골고루 독서 도장판 */}
         <div className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-black text-slate-800 flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-amber-500" />
-              <span>편독 탈출! 골고루 독서 도장판</span>
-            </p>
-            <span className="text-xs font-bold text-slate-400">
-              좋아하는 분야뿐 아니라 모든 도장을 모아 봐요!
-            </span>
-          </div>
+          <p className="text-sm font-black text-slate-800 flex items-center gap-1.5">
+            <Sparkles className="w-4 h-4 text-amber-500" />
+            <span>편독 탈출! 5대 분야 골고루 독서 도장판</span>
+          </p>
           <div className="grid grid-cols-5 gap-2">
             {ALL_TOPICS.map((topic) => {
               const stamped = readCategories.has(topic.name);
@@ -366,15 +432,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {/* 접이식 내 배지 & 최근 학습 기록장 */}
         <div className="pt-2 border-t border-slate-100">
           <button
             onClick={() => setShowHistory((v) => !v)}
             className="w-full flex items-center justify-between text-xs font-extrabold text-slate-600 hover:text-slate-900 py-1 cursor-pointer"
           >
-            <span>
-              🏅 모은 배지 {student.badges.length}개 · 최근 학습 기록 {logs.length}건 보기
-            </span>
+            <span>🏅 획득 배지 {student.badges.length}개 · 최근 학습 로그 {logs.length}건</span>
             {showHistory ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
 
@@ -392,11 +455,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               {logs.length > 0 && (
                 <div className="space-y-1.5 bg-[#faf8f2] p-3.5 rounded-2xl">
-                  {logs.slice(0, 5).map((l) => (
+                  {logs.slice(0, 6).map((l) => (
                     <div key={l.id} className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-slate-700 truncate">{l.targetTitle}</span>
+                      <span className="font-bold text-slate-700 truncate">
+                        [{l.step}] {l.contentTitle}
+                      </span>
                       <span className="font-extrabold text-emerald-600 shrink-0 ml-2">
-                        {typeof l.score === 'number' ? `정답 ${l.score}% · ` : ''}+{l.xpEarned} XP
+                        {typeof l.score === 'number' && l.totalQuestions > 0
+                          ? `정답 ${l.score}% · `
+                          : ''}
+                        +{l.xpEarned} XP
                       </span>
                     </div>
                   ))}
@@ -404,6 +472,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               )}
             </div>
           )}
+        </div>
+
+        {/* 하단 '학습 종료' 버튼 */}
+        <div className="pt-2 flex justify-end">
+          <button
+            onClick={onOpenFinishSummary}
+            className="btn-3d inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs sm:text-sm cursor-pointer"
+          >
+            <CheckSquare className="w-4 h-4 text-emerald-400" />
+            <span>오늘의 학습 종료 및 마무리 요약 보기</span>
+          </button>
         </div>
       </section>
     </div>
