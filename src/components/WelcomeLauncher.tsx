@@ -8,13 +8,11 @@ import {
   Lock,
   LogOut,
   Play,
-  Plus,
   Star,
   Unlock,
 } from 'lucide-react';
 import type {
   DailyRoutineProgress,
-  DifficultyLevel,
   ReadingPassage,
   StudentProfile,
   UserRole,
@@ -23,7 +21,6 @@ import { BUKDODUM_CITATION_TEXT, getLevelInfo } from '../data/sampleData';
 
 interface WelcomeLauncherProps {
   student: StudentProfile;
-  students: StudentProfile[];
   currentPassage: ReadingPassage;
   routineProgress: DailyRoutineProgress;
   isFirebaseReady: boolean;
@@ -31,8 +28,7 @@ interface WelcomeLauncherProps {
   isGoogleLoggedIn: boolean;
   userRole: UserRole | null;
   teacherGuardNotice: string | null;
-  onSelectStudent: (studentId: string) => void;
-  onCreateStudent: (name: string, grade: DifficultyLevel, emoji: string) => Promise<void>;
+  onUpdateStudentName: (name: string) => Promise<void>;
   onGoogleLogin: () => Promise<void>;
   onGoogleLogout: () => Promise<void>;
   onRequestTeacherMode: () => void;
@@ -40,11 +36,8 @@ interface WelcomeLauncherProps {
   onEnterHome: () => void;
 }
 
-const AVATAR_EMOJIS = ['🦊', '🦉', '🐼', '🐶', '🐰', '🐯'];
-
 export const WelcomeLauncher: React.FC<WelcomeLauncherProps> = ({
   student,
-  students,
   currentPassage,
   routineProgress,
   isFirebaseReady,
@@ -52,19 +45,15 @@ export const WelcomeLauncher: React.FC<WelcomeLauncherProps> = ({
   isGoogleLoggedIn,
   userRole,
   teacherGuardNotice,
-  onSelectStudent,
-  onCreateStudent,
+  onUpdateStudentName,
   onGoogleLogin,
   onGoogleLogout,
   onRequestTeacherMode,
   onStartRoutine,
   onEnterHome,
 }) => {
-  const [showNewForm, setShowNewForm] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newGrade, setNewGrade] = useState<DifficultyLevel>('5학년(표준)');
-  const [newEmoji, setNewEmoji] = useState('🐶');
-  const [creating, setCreating] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [nameInput, setNameInput] = useState(student.name);
 
   const levelInfo = getLevelInfo(student.totalXp);
   const dailyPercent = Math.min(
@@ -79,14 +68,11 @@ export const WelcomeLauncher: React.FC<WelcomeLauncherProps> = ({
   ].filter(Boolean).length;
   const isAllUnlocked = doneCount === 3;
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleSaveName = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim()) return;
-    setCreating(true);
-    await onCreateStudent(newName.trim(), newGrade, newEmoji);
-    setCreating(false);
-    setShowNewForm(false);
-    setNewName('');
+    if (!nameInput.trim()) return;
+    await onUpdateStudentName(nameInput.trim());
+    setEditingName(false);
   };
 
   return (
@@ -135,9 +121,39 @@ export const WelcomeLauncher: React.FC<WelcomeLauncherProps> = ({
               </span>
             </div>
           ) : (
-            <p className="text-xs font-bold text-emerald-700">
-              {levelInfo.emoji} Lv.{levelInfo.level} {levelInfo.title} · 누적 {student.totalXp} XP
-            </p>
+            <div className="space-y-1.5">
+              <p className="text-xs font-bold text-emerald-700">
+                {levelInfo.emoji} Lv.{levelInfo.level} {levelInfo.title} · 누적 {student.totalXp} XP
+              </p>
+              {!editingName ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNameInput(student.name);
+                    setEditingName(true);
+                  }}
+                  className="text-[11px] font-bold text-slate-400 hover:text-emerald-700 underline cursor-pointer"
+                >
+                  내 이름 바꾸기
+                </button>
+              ) : (
+                <form onSubmit={handleSaveName} className="flex gap-1.5 justify-center pt-1">
+                  <input
+                    type="text"
+                    value={nameInput}
+                    onChange={(e) => setNameInput(e.target.value)}
+                    placeholder="내 이름 입력"
+                    className="text-xs px-3 py-1.5 rounded-xl border border-slate-300 font-bold w-36"
+                  />
+                  <button
+                    type="submit"
+                    className="text-xs px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-extrabold cursor-pointer"
+                  >
+                    저장
+                  </button>
+                </form>
+              )}
+            </div>
           )}
         </div>
 
@@ -152,7 +168,7 @@ export const WelcomeLauncher: React.FC<WelcomeLauncherProps> = ({
               <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center font-black text-sky-600">
                 G
               </span>
-              <span>Google 계정으로 로그인 (학생·교사 자동 구분)</span>
+              <span>Google 계정으로 로그인 (내 기록 안전 저장)</span>
             </button>
           ) : (
             <div className="flex gap-2">
@@ -200,7 +216,7 @@ export const WelcomeLauncher: React.FC<WelcomeLauncherProps> = ({
           </div>
         </div>
 
-        {/* 단원 진행 상태 + '5분 기본 루틴 ➔ 자투리 확장 활동' 순차 해제 흐름 안내 */}
+        {/* 단원 진행 상태 + 5분 기본 루틴 흐름 안내 */}
         <div className="p-4 rounded-2xl bg-[#faf8f2] border-2 border-[#e7e2d3] text-left space-y-2.5">
           <div className="flex items-center justify-between text-xs font-black">
             <span className="text-slate-800 truncate">
@@ -283,86 +299,12 @@ export const WelcomeLauncher: React.FC<WelcomeLauncherProps> = ({
           </button>
         </div>
 
-        {/* 샘플 프로필 선택 및 교사 모드 진입 */}
+        {/* 교사 모드 진입 (다른 친구 프로필 목록은 노출하지 않음!) */}
         <div className="pt-3 border-t border-slate-100 space-y-2.5">
-          {!isGoogleLoggedIn && (
-            <div className="flex flex-wrap justify-center gap-1.5">
-              {students.map((s) => {
-                const active = s.id === student.id;
-                return (
-                  <button
-                    key={s.id}
-                    onClick={() => onSelectStudent(s.id)}
-                    className={`px-2.5 py-1 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
-                      active
-                        ? 'bg-amber-100 border-amber-400 text-amber-900'
-                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    {s.avatarEmoji} {s.name}
-                  </button>
-                );
-              })}
-              <button
-                onClick={() => setShowNewForm((v) => !v)}
-                className="px-2.5 py-1 rounded-xl text-xs font-extrabold border border-dashed border-slate-300 text-slate-500 hover:text-emerald-700 flex items-center gap-0.5 cursor-pointer"
-              >
-                <Plus className="w-3 h-3" /> 추가
-              </button>
-            </div>
-          )}
-
-          {showNewForm && !isGoogleLoggedIn && (
-            <form
-              onSubmit={handleCreate}
-              className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-left"
-            >
-              <div className="flex gap-1.5 justify-center">
-                {AVATAR_EMOJIS.map((em) => (
-                  <button
-                    type="button"
-                    key={em}
-                    onClick={() => setNewEmoji(em)}
-                    className={`w-8 h-8 rounded-xl text-base flex items-center justify-center cursor-pointer ${
-                      newEmoji === em ? 'bg-emerald-100 ring-2 ring-emerald-500' : 'bg-white'
-                    }`}
-                  >
-                    {em}
-                  </button>
-                ))}
-              </div>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="학생 이름"
-                  className="flex-1 text-xs px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold"
-                />
-                <select
-                  value={newGrade}
-                  onChange={(e) => setNewGrade(e.target.value as DifficultyLevel)}
-                  className="text-xs px-2 py-2 rounded-xl border border-slate-200 bg-white font-bold"
-                >
-                  <option value="4학년(기초)">4학년</option>
-                  <option value="5학년(표준)">5학년</option>
-                  <option value="6학년(심화)">6학년</option>
-                </select>
-              </div>
-              <button
-                type="submit"
-                disabled={!newName.trim() || creating}
-                className="w-full py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer disabled:bg-slate-300"
-              >
-                생성하기
-              </button>
-            </form>
-          )}
-
           <button
             type="button"
             onClick={onRequestTeacherMode}
-            className="w-full py-2 px-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-600 flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full py-2.5 px-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-600 flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <GraduationCap className="w-4 h-4 text-slate-500" />
             <span>교사 모드로 들어가기 (학생 현황)</span>

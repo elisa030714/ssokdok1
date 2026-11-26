@@ -1,20 +1,17 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   CheckCircle2,
   CheckSquare,
-  ChevronDown,
-  ChevronUp,
+  Compass,
   Flame,
   Lock,
   Play,
-  SlidersHorizontal,
   Sparkles,
   Unlock,
 } from 'lucide-react';
 import type {
   AIRecommendation,
   DailyRoutineProgress,
-  DifficultyLevel,
   LearningLog,
   MainTab,
   ReadingPassage,
@@ -22,10 +19,12 @@ import type {
   TopicCategory,
 } from '../types/ssokdok';
 import { BUKDODUM_CITATION_TEXT, getLevelInfo } from '../data/sampleData';
+import { getBalancedPassageRecommendations } from '../services/openaiService';
 
 interface DashboardViewProps {
   student: StudentProfile;
   logs: LearningLog[];
+  passages: ReadingPassage[];
   currentPassage: ReadingPassage;
   routineProgress: DailyRoutineProgress;
   isUnlocked: boolean;
@@ -33,13 +32,11 @@ interface DashboardViewProps {
   loadingRec: boolean;
   onRefreshRecommendation: () => void;
   onNavigate: (tab: MainTab) => void;
+  onStartRecommendedPassage: (passageId: string) => void;
   onJumpToRoutineStep: (step: 'read' | 'vocab' | 'quiz') => void;
   onOpenFinishSummary: () => void;
-  onChangeDifficulty: (level: DifficultyLevel) => void;
-  onToggleInterest: (category: TopicCategory) => void;
 }
 
-const ALL_LEVELS: DifficultyLevel[] = ['4학년(기초)', '5학년(표준)', '6학년(심화)'];
 const ALL_TOPICS: { name: TopicCategory; emoji: string }[] = [
   { name: '문학·인문', emoji: '📚' },
   { name: '사회·시사', emoji: '📰' },
@@ -51,6 +48,7 @@ const ALL_TOPICS: { name: TopicCategory; emoji: string }[] = [
 export const DashboardView: React.FC<DashboardViewProps> = ({
   student,
   logs,
+  passages,
   currentPassage,
   routineProgress,
   isUnlocked,
@@ -58,25 +56,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   loadingRec,
   onRefreshRecommendation,
   onNavigate,
+  onStartRecommendedPassage,
   onJumpToRoutineStep,
   onOpenFinishSummary,
-  onChangeDifficulty,
-  onToggleInterest,
 }) => {
-  const [showLevelCustomize, setShowLevelCustomize] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
-
   const levelInfo = getLevelInfo(student.totalXp);
   const dailyPercent = Math.min(
     100,
     Math.round((student.todayXp / Math.max(1, student.dailyGoalXp)) * 100)
   );
 
-  const readCategories = new Set(
-    logs.map((l) => l.category).filter(Boolean) as string[]
-  );
+  // 편독 탈출 도장판 + 관심/안읽은 분야 균형 추천 계산
+  const balanced = getBalancedPassageRecommendations(student, logs, passages);
+  const readSet = new Set(balanced.readCategories);
+  const stampCount = balanced.readCategories.length;
 
-  // 5분 기본 루틴 (필수 순차 1~3단계)
   const coreSteps: {
     stepNum: number;
     stepKey: 'read' | 'vocab' | 'quiz';
@@ -115,7 +109,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     },
   ];
 
-  // 자투리 확장 활동 (1~3단계 모두 완료 시 잠금 해제)
   const extensionItems: {
     tab: MainTab;
     emoji: string;
@@ -158,6 +151,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     },
   ];
 
+  const handleClickStampTopic = (topic: TopicCategory) => {
+    const match =
+      passages.find((p) => p.category === topic && !student.completedIds.includes(p.id)) ||
+      passages.find((p) => p.category === topic);
+    if (match) {
+      onStartRecommendedPassage(match.id);
+    } else {
+      onNavigate('reading');
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
       {/* 1. 상단 히어로 배너 */}
@@ -198,7 +202,122 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
-      {/* 2. [5분 기본 루틴] 순차 1~3단계 */}
+      {/* 2. [최상단 배치] 편독 탈출! 5대 분야 골고루 독서 도장판 & 균형 맞춤 추천 */}
+      <section className="bg-white rounded-[28px] p-5 sm:p-6 border-2 border-amber-300 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-black px-2.5 py-0.5 rounded-lg bg-amber-100 text-amber-900">
+                🏅 {stampCount}/5 분야 정복
+              </span>
+              <h2 className="text-base sm:text-lg font-black text-slate-900 flex items-center gap-1">
+                <Sparkles className="w-4 h-4 text-amber-500" />
+                <span>편독 탈출! 5대 분야 골고루 독서 도장판</span>
+              </h2>
+            </div>
+            <p className="text-xs text-slate-500 font-semibold mt-0.5">
+              도장을 누르면 해당 분야의 글을 바로 읽을 수 있어요! 좋아하는 분야와 안 읽어본 분야를 골고루 추천해 드려요.
+            </p>
+          </div>
+
+          <button
+            onClick={() => onNavigate('mypage')}
+            className="text-xs font-extrabold px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 cursor-pointer"
+          >
+            선호 분야 바꾸기 (마이페이지)
+          </button>
+        </div>
+
+        {/* 5대 분야 인터랙티브 도장판 */}
+        <div className="grid grid-cols-5 gap-2">
+          {ALL_TOPICS.map((topic) => {
+            const stamped = readSet.has(topic.name);
+            const isPreferred = student.interests.includes(topic.name);
+            return (
+              <button
+                key={topic.name}
+                onClick={() => handleClickStampTopic(topic.name)}
+                className={`p-2.5 sm:p-3 rounded-2xl border-2 text-center space-y-1 transition-all hover:scale-[1.02] cursor-pointer ${
+                  stamped
+                    ? 'bg-amber-50 border-amber-400 text-amber-950 shadow-2xs'
+                    : 'bg-[#faf8f2] border-dashed border-slate-300 text-slate-500 hover:border-emerald-400'
+                }`}
+              >
+                <div className="text-2xl">{stamped ? '🏅' : topic.emoji}</div>
+                <p className="text-[11px] sm:text-xs font-black truncate">{topic.name}</p>
+                <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-white/80">
+                  {stamped ? '완료!' : isPreferred ? '선호 ⭐' : '미탐험'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 균형 독서 2종 추천 카드: [흥미 유지] + [편독 탈출 새 분야 도전] */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+          {balanced.interestPassage && (
+            <div className="p-4 rounded-2xl bg-emerald-50/70 border-2 border-emerald-200 flex flex-col justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-black text-emerald-800">
+                  <span>⭐ 흥미 유지! 내 관심 분야 추천</span>
+                  <span className="px-2 py-0.5 rounded-md bg-white">
+                    {balanced.interestPassage.category}
+                  </span>
+                </div>
+                <h3 className="text-sm font-black text-slate-900">
+                  {balanced.interestPassage.title}
+                </h3>
+                <p className="text-xs text-slate-600">{balanced.interestReason}</p>
+              </div>
+              <button
+                onClick={() => onStartRecommendedPassage(balanced.interestPassage!.id)}
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
+              >
+                관심 분야 글 바로 읽기 ▶
+              </button>
+            </div>
+          )}
+
+          {balanced.explorePassage && (
+            <div className="p-4 rounded-2xl bg-sky-50/80 border-2 border-sky-200 flex flex-col justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-black text-sky-800">
+                  <span>🌱 편독 탈출! 새로운 분야 도전</span>
+                  <span className="px-2 py-0.5 rounded-md bg-white">
+                    {balanced.explorePassage.category}
+                  </span>
+                </div>
+                <h3 className="text-sm font-black text-slate-900">
+                  {balanced.explorePassage.title}
+                </h3>
+                <p className="text-xs text-slate-600">{balanced.exploreReason}</p>
+              </div>
+              <button
+                onClick={() => onStartRecommendedPassage(balanced.explorePassage!.id)}
+                className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black cursor-pointer"
+              >
+                새 분야 도장 찍으러 가기 ▶
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* AI 코치 한 줄 조언 */}
+        <div className="p-3.5 rounded-2xl bg-[#faf8f2] border border-[#e7e2d3] flex items-center justify-between gap-3">
+          <p className="text-xs text-slate-700 font-semibold">
+            🤖 <strong>AI 쏙독 코치:</strong> {recommendation?.summary}
+          </p>
+          <button
+            onClick={onRefreshRecommendation}
+            disabled={loadingRec}
+            className="shrink-0 text-[11px] font-extrabold text-sky-700 hover:underline cursor-pointer"
+          >
+            {loadingRec ? '분석 중...' : '새 추천'}
+          </button>
+        </div>
+      </section>
+
+      {/* 3. [5분 기본 루틴] 순차 1~3단계 */}
       <section className="bg-white rounded-[28px] p-6 border-2 border-[#e7e2d3] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -261,22 +380,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
               <div className="w-full py-2.5 rounded-xl bg-white font-extrabold text-xs text-center text-slate-800 flex items-center justify-center gap-1 border border-slate-200">
                 <Play className="w-3.5 h-3.5 fill-emerald-600 text-emerald-600" />
-                <span>{item.done ? '다시 보기' : item.canEnter ? '지금 시작하기' : '순서대로 시작'}</span>
+                <span>
+                  {item.done ? '다시 보기' : item.canEnter ? '지금 시작하기' : '순서대로 시작'}
+                </span>
               </div>
             </button>
           ))}
         </div>
       </section>
 
-      {/* 3. [자투리 확장 활동] (1~3단계 완료 시 잠금 해제!) */}
+      {/* 4. [자투리 확장 활동] (1~3단계 완료 시 잠금 해제!) */}
       <section className="bg-white rounded-[28px] p-6 border-2 border-[#e7e2d3] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span
               className={`text-xs font-black px-2.5 py-0.5 rounded-lg ${
-                isUnlocked
-                  ? 'bg-violet-100 text-violet-800'
-                  : 'bg-amber-100 text-amber-900'
+                isUnlocked ? 'bg-violet-100 text-violet-800' : 'bg-amber-100 text-amber-900'
               }`}
             >
               {isUnlocked ? '🔓 잠금 해제 완료!' : '🔒 1~3단계 완료 시 자동 해제'}
@@ -291,7 +410,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </span>
           ) : (
             <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700">
-              <Lock className="w-4 h-4" /> 클릭하면 미완료 단계로 안내해요
+              <Compass className="w-4 h-4" /> 1~3단계 후 열려요
             </span>
           )}
         </div>
@@ -329,152 +448,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           ))}
         </div>
-      </section>
 
-      {/* 4. AI 코치 추천 + 편독 방지 도장판 + 하단 '학습 종료' 버튼 */}
-      <section className="bg-white rounded-[28px] p-5 sm:p-6 border-2 border-[#e7e2d3] space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-sky-50 border border-sky-200">
-          <div className="flex items-start gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-white flex items-center justify-center text-2xl shrink-0 shadow-2xs">
-              🤖
-            </div>
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-black text-sky-800">AI 쏙독 코치의 학습 가이드</span>
-                <button
-                  onClick={onRefreshRecommendation}
-                  disabled={loadingRec}
-                  className="text-[11px] font-bold text-sky-600 underline cursor-pointer"
-                >
-                  {loadingRec ? '분석 중...' : '새로고침'}
-                </button>
-              </div>
-              <p className="text-xs sm:text-sm font-semibold text-slate-700 leading-relaxed">
-                {recommendation?.summary}
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={() => setShowLevelCustomize((v) => !v)}
-            className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-sky-200 text-xs font-extrabold text-slate-700 hover:bg-sky-100 cursor-pointer"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>수준·관심사 설정</span>
-          </button>
-        </div>
-
-        {showLevelCustomize && (
-          <div className="p-4 rounded-2xl bg-[#faf8f2] border border-[#e7e2d3] space-y-4">
-            <div className="space-y-2">
-              <p className="text-xs font-extrabold text-slate-600">학년 난이도</p>
-              <div className="flex flex-wrap gap-2">
-                {ALL_LEVELS.map((lv) => (
-                  <button
-                    key={lv}
-                    onClick={() => onChangeDifficulty(lv)}
-                    className={`px-4 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
-                      student.grade === lv
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-white border border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    {lv}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="space-y-2">
-              <p className="text-xs font-extrabold text-slate-600">관심 분야</p>
-              <div className="flex flex-wrap gap-2">
-                {ALL_TOPICS.map((t) => {
-                  const active = student.interests.includes(t.name);
-                  return (
-                    <button
-                      key={t.name}
-                      onClick={() => onToggleInterest(t.name)}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
-                        active
-                          ? 'bg-amber-200 text-amber-950'
-                          : 'bg-white border border-slate-200 text-slate-600'
-                      }`}
-                    >
-                      {t.emoji} {t.name} {active ? '✓' : ''}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div className="space-y-2.5">
-          <p className="text-sm font-black text-slate-800 flex items-center gap-1.5">
-            <Sparkles className="w-4 h-4 text-amber-500" />
-            <span>편독 탈출! 5대 분야 골고루 독서 도장판</span>
-          </p>
-          <div className="grid grid-cols-5 gap-2">
-            {ALL_TOPICS.map((topic) => {
-              const stamped = readCategories.has(topic.name);
-              return (
-                <div
-                  key={topic.name}
-                  className={`p-2.5 rounded-2xl border-2 text-center space-y-1 ${
-                    stamped
-                      ? 'bg-amber-50 border-amber-300 text-amber-900'
-                      : 'bg-slate-50 border-dashed border-slate-200 text-slate-400'
-                  }`}
-                >
-                  <div className="text-xl">{stamped ? '🏅' : topic.emoji}</div>
-                  <p className="text-[11px] font-extrabold truncate">{topic.name}</p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="pt-2 border-t border-slate-100">
-          <button
-            onClick={() => setShowHistory((v) => !v)}
-            className="w-full flex items-center justify-between text-xs font-extrabold text-slate-600 hover:text-slate-900 py-1 cursor-pointer"
-          >
-            <span>🏅 획득 배지 {student.badges.length}개 · 최근 학습 로그 {logs.length}건</span>
-            {showHistory ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
-
-          {showHistory && (
-            <div className="mt-3 space-y-3">
-              <div className="flex flex-wrap gap-1.5">
-                {student.badges.map((b) => (
-                  <span
-                    key={b}
-                    className="text-xs font-extrabold px-3 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-800"
-                  >
-                    🏅 {b}
-                  </span>
-                ))}
-              </div>
-              {logs.length > 0 && (
-                <div className="space-y-1.5 bg-[#faf8f2] p-3.5 rounded-2xl">
-                  {logs.slice(0, 6).map((l) => (
-                    <div key={l.id} className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-slate-700 truncate">
-                        [{l.step}] {l.contentTitle}
-                      </span>
-                      <span className="font-extrabold text-emerald-600 shrink-0 ml-2">
-                        {typeof l.score === 'number' && l.totalQuestions > 0
-                          ? `정답 ${l.score}% · `
-                          : ''}
-                        +{l.xpEarned} XP
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* 하단 '학습 종료' 버튼 */}
         <div className="pt-2 flex justify-end">
           <button
             onClick={onOpenFinishSummary}

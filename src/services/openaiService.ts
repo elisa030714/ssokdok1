@@ -38,6 +38,96 @@ export function saveLocalOpenAIKey(key: string): void {
   }
 }
 
+// 편독 방지 + 흥미 유지를 위한 5대 분야 균형 지문 추천
+export interface BalancedRecommendationsResult {
+  interestPassage: ReadingPassage | null;
+  explorePassage: ReadingPassage | null;
+  exploreReason: string;
+  interestReason: string;
+  readCategories: TopicCategory[];
+  unreadCategories: TopicCategory[];
+}
+
+const FIVE_TOPICS: TopicCategory[] = [
+  '문학·인문',
+  '사회·시사',
+  '과학·기술',
+  '예술·문화',
+  '환경·경제',
+];
+
+export function getBalancedPassageRecommendations(
+  student: StudentProfile,
+  logs: LearningLog[],
+  passages: ReadingPassage[]
+): BalancedRecommendationsResult {
+  const readCatSet = new Set<TopicCategory>();
+
+  for (const log of logs) {
+    if (log.category && FIVE_TOPICS.includes(log.category as TopicCategory)) {
+      readCatSet.add(log.category as TopicCategory);
+    }
+  }
+
+  for (const pid of student.completedIds) {
+    const matched = passages.find((p) => p.id === pid);
+    if (matched) readCatSet.add(matched.category);
+  }
+
+  const readCategories = FIVE_TOPICS.filter((t) => readCatSet.has(t));
+  const unreadCategories = FIVE_TOPICS.filter((t) => !readCatSet.has(t));
+  const completedSet = new Set(student.completedIds);
+
+  // 1) 흥미 유지용 추천: 선호 분야 중 아직 안 읽은 글 우선
+  const preferredList = student.interests.length > 0 ? student.interests : (['문학·인문'] as TopicCategory[]);
+  const interestPassage =
+    passages.find((p) => preferredList.includes(p.category) && !completedSet.has(p.id)) ||
+    passages.find((p) => preferredList.includes(p.category)) ||
+    passages[0] ||
+    null;
+
+  // 2) 편독 탈출용 추천: (1순위) 안 읽어본 분야 + 비선호 분야 -> (2순위) 안 읽어본 분야 -> (3순위) 비선호 분야
+  const unreadNonPreferred = unreadCategories.filter((c) => !preferredList.includes(c));
+  const nonPreferred = FIVE_TOPICS.filter((c) => !preferredList.includes(c));
+
+  let exploreCategory: TopicCategory | undefined =
+    unreadNonPreferred.find((c) => passages.some((p) => p.category === c)) ||
+    unreadCategories.find((c) => passages.some((p) => p.category === c)) ||
+    nonPreferred.find((c) => passages.some((p) => p.category === c));
+
+  // 만약 모든 분야에 해당 지문이 없으면 완료하지 않은 다른 지문 추천
+  const explorePassage =
+    (exploreCategory &&
+      (passages.find((p) => p.category === exploreCategory && !completedSet.has(p.id)) ||
+        passages.find((p) => p.category === exploreCategory))) ||
+    passages.find((p) => p.id !== interestPassage?.id && !completedSet.has(p.id)) ||
+    passages.find((p) => p.id !== interestPassage?.id) ||
+    passages[0] ||
+    null;
+
+  const actualExploreCat = explorePassage?.category;
+  const isUnreadExplore = actualExploreCat ? !readCatSet.has(actualExploreCat) : false;
+
+  const exploreReason = actualExploreCat
+    ? isUnreadExplore
+      ? `아직 도장을 못 찍은 '${actualExploreCat}' 분야의 첫 글에 도전해 보세요!`
+      : `평소 잘 고르지 않던 '${actualExploreCat}' 분야로 배경지식을 넓혀 봐요!`
+    : '다양한 주제의 글을 골고루 읽어 보아요!';
+
+  const interestReason = interestPassage
+    ? `내가 좋아하는 '${interestPassage.category}' 분야로 즐겁게 독서 감각을 유지해요!`
+    : '관심 있는 주제의 글을 추천해요.';
+
+  return {
+    interestPassage,
+    explorePassage,
+    exploreReason,
+    interestReason,
+    readCategories,
+    unreadCategories,
+  };
+}
+
 export function buildFallbackRecommendation(
   student: StudentProfile,
   logs: LearningLog[]

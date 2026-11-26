@@ -13,6 +13,7 @@ export type MainTab =
   | 'debate'
   | 'career'
   | 'crossword'
+  | 'mypage'
   | 'teacher';
 
 // 북돋움 원본 메타 및 성취기준 타입

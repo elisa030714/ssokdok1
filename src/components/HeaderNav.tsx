@@ -12,7 +12,6 @@ interface HeaderNavProps {
   userRole: UserRole | null;
   onGoogleLogin: () => Promise<void>;
   onGoogleLogout: () => Promise<void>;
-  onOpenWelcome: () => void;
   onOpenFinishSummary: () => void;
   onOpenSettings: () => void;
   storageMode: 'firebase' | 'local';
@@ -30,6 +29,7 @@ const STUDENT_NAV_ITEMS: {
   { id: 'debate', label: '토론 거리', emoji: '🗣️', requiresUnlock: true },
   { id: 'career', label: '진로 탐구', emoji: '🧭', requiresUnlock: true },
   { id: 'trivia', label: '교과 상식', emoji: '💡', requiresUnlock: true },
+  { id: 'mypage', label: '마이페이지', emoji: '👤' },
 ];
 
 export const HeaderNav: React.FC<HeaderNavProps> = ({
@@ -41,7 +41,6 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   userRole,
   onGoogleLogin,
   onGoogleLogout,
-  onOpenWelcome,
   onOpenFinishSummary,
   onOpenSettings,
   storageMode,
@@ -132,8 +131,8 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
             </button>
 
             <button
-              onClick={onOpenWelcome}
-              title="출석 런처 및 프로필"
+              onClick={() => onChangeTab('mypage')}
+              title="내 마이페이지로 이동"
               className="flex items-center gap-1 px-2.5 py-1.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-xs cursor-pointer"
             >
               {student.photoURL ? (

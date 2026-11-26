@@ -28,7 +28,6 @@ import type {
   UserRole,
 } from './types/ssokdok';
 import {
-  createQuickStudentProfile,
   fetchDebateData,
   fetchLearningLogs,
   fetchStudentProfiles,
@@ -48,6 +47,7 @@ import type { DebateVoteCounts } from './services/firebaseService';
 import {
   buildFallbackRecommendation,
   fetchAIRecommendation,
+  getBalancedPassageRecommendations,
 } from './services/openaiService';
 import { HeaderNav } from './components/HeaderNav';
 import { DashboardView } from './components/DashboardView';
@@ -57,6 +57,7 @@ import { DebateView } from './components/DebateView';
 import { CareerView } from './components/CareerView';
 import { CrosswordView } from './components/CrosswordView';
 import { TeacherDashboardView } from './components/TeacherDashboardView';
+import { MyPageView } from './components/MyPageView';
 import { SettingsModal } from './components/SettingsModal';
 import { WelcomeLauncher } from './components/WelcomeLauncher';
 import { RewardModal } from './components/RewardModal';
@@ -344,29 +345,26 @@ export function App() {
     showToast('로그아웃되었습니다.');
   };
 
-  const handleSelectStudent = async (studentId: string) => {
-    setActiveStudentId(studentId);
-    const studentLogs = await fetchLearningLogs(studentId);
-    setLogs(studentLogs);
-    syncStudentRoutine(studentId, studentLogs);
-    const target = students.find((s) => s.id === studentId);
-    if (target) {
-      setRecommendation(buildFallbackRecommendation(target, studentLogs));
-    }
+  const handleUpdateStudentName = async (name: string) => {
+    const updated = { ...currentStudent, name };
+    setStudents((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    await saveStudentProfile(updated);
+    showToast(`이름이 "${name}"(으)로 저장되었어요!`);
   };
 
-  const handleCreateStudent = async (
-    name: string,
-    grade: DifficultyLevel,
-    emoji: string
-  ) => {
-    const created = await createQuickStudentProfile(name, grade, emoji);
-    setStudents((prev) => [created, ...prev]);
-    setActiveStudentId(created.id);
-    setLogs([]);
-    syncStudentRoutine(created.id, []);
-    setRecommendation(buildFallbackRecommendation(created, []));
-    showToast(`${emoji} ${created.name} 캐릭터가 만들어졌어요!`);
+  const handleChangeAvatar = async (emoji: string) => {
+    const updated = { ...currentStudent, avatarEmoji: emoji };
+    setStudents((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    await saveStudentProfile(updated);
+    showToast(`${emoji} 아바타가 변경되었어요!`);
+  };
+
+  const handleStartRecommendedPassage = (passageId: string) => {
+    setSelectedPassageId(passageId);
+    setShowWelcome(false);
+    setRequestedStep('read');
+    setReadingJumpKey((k) => k + 1);
+    setActiveTab('reading');
   };
 
   const handleRefreshRecommendation = async () => {
@@ -695,7 +693,6 @@ export function App() {
         )}
         <WelcomeLauncher
           student={currentStudent}
-          students={students}
           currentPassage={currentPassage}
           routineProgress={routineProgress}
           isFirebaseReady={isFirebaseConfigured}
@@ -703,8 +700,7 @@ export function App() {
           isGoogleLoggedIn={isGoogleLoggedIn}
           userRole={userRole}
           teacherGuardNotice={teacherGuardNotice}
-          onSelectStudent={handleSelectStudent}
-          onCreateStudent={handleCreateStudent}
+          onUpdateStudentName={handleUpdateStudentName}
           onGoogleLogin={handleGoogleLogin}
           onGoogleLogout={handleGoogleLogout}
           onRequestTeacherMode={handleRequestTeacherMode}
@@ -759,7 +755,6 @@ export function App() {
         userRole={userRole}
         onGoogleLogin={handleGoogleLogin}
         onGoogleLogout={handleGoogleLogout}
-        onOpenWelcome={() => setShowWelcome(true)}
         onOpenFinishSummary={() => setSummaryModalOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         storageMode={storageMode}
@@ -776,6 +771,7 @@ export function App() {
           <DashboardView
             student={currentStudent}
             logs={logs}
+            passages={passages}
             currentPassage={currentPassage}
             routineProgress={routineProgress}
             isUnlocked={isExtensionUnlocked}
@@ -783,10 +779,24 @@ export function App() {
             loadingRec={loadingRec}
             onRefreshRecommendation={handleRefreshRecommendation}
             onNavigate={handleSafeChangeTab}
+            onStartRecommendedPassage={handleStartRecommendedPassage}
             onJumpToRoutineStep={handleJumpToRoutineStep}
             onOpenFinishSummary={() => setSummaryModalOpen(true)}
+          />
+        )}
+
+        {activeTab === 'mypage' && (
+          <MyPageView
+            student={currentStudent}
+            logs={logs}
+            readCategories={
+              getBalancedPassageRecommendations(currentStudent, logs, passages).readCategories
+            }
+            onChangeAvatar={handleChangeAvatar}
+            onChangeName={handleUpdateStudentName}
             onChangeDifficulty={handleChangeDifficulty}
             onToggleInterest={handleToggleInterest}
+            onOpenFinishSummary={() => setSummaryModalOpen(true)}
           />
         )}
 

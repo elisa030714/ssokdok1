@@ -1,0 +1,83 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ========================================================
+    // 공통 인증 및 역할(교사/학생) 판별 헬퍼 함수
+    // ========================================================
+
+    // 로그인한 사용자만 접근 허용
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // 본인 문서(UID) 여부 확인
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // 허용된 교사 이메일 판별 (.env의 VITE_TEACHER_EMAILS와 동일하게 유지)
+    // 여러 명을 허용하려면 목록에 소문자로 쉼표(,) 구분하여 추가하세요.
+    function isTeacher() {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() in [
+          'elisa030714@gmail.com'
+        ];
+    }
+
+    // ========================================================
+    // 1. 사용자 프로필 및 학생 누적 요약: users/{uid}
+    // ========================================================
+    match /users/{userId} {
+      // 교사는 전체 학생 목록/프로필 조회 가능, 학생은 본인 프로필만 조회 가능
+      allow read: if isOwner(userId) || isTeacher();
+
+      // 본인 프로필 생성/수정 허용 (단, 교사 이메일이 아니면 role을 'teacher'로 임의 상승 불가)
+      allow create, update: if isTeacher()
+        || (isOwner(userId)
+            && (!('role' in request.resource.data) || request.resource.data.role == 'student'));
+
+      // 프로필 삭제는 교사만 가능
+      allow delete: if isTeacher();
+    }
+
+    // ========================================================
+    // 2. 학생 단계별 학습 이력 및 문항별 정오답: learningLogs/{logId}
+    // ========================================================
+    match /learningLogs/{logId} {
+      // 교사는 전체 학생 로그 조회 가능, 학생은 본인(studentUid) 로그만 조회 가능
+      allow read: if isTeacher()
+        || (isSignedIn() && resource.data.studentUid == request.auth.uid);
+
+      // 학생은 본인 UID로만 학습 로그 생성 가능 (교사도 생성 가능)
+      allow create: if isTeacher()
+        || (isSignedIn() && request.resource.data.studentUid == request.auth.uid);
+
+      // 수정/삭제는 교사 또는 본인 로그에 한해 허용
+      allow update, delete: if isTeacher()
+        || (isSignedIn() && resource.data.studentUid == request.auth.uid);
+    }
+
+    // ========================================================
+    // 3. 시사·단원 토론 찬반 투표 및 의견: debateVotes, debateComments
+    // ========================================================
+    match /debateVotes/{topicId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /debateComments/{commentId} {
+      allow read, create: if isSignedIn();
+      allow update, delete: if isTeacher();
+    }
+
+    // ========================================================
+    // 4. 그 외 정의되지 않은 경로는 모두 차단
+    // ========================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+
