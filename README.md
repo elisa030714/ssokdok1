@@ -17,9 +17,10 @@
    - 1단계(짧은 글 읽기·어휘/한자어/비유) → 2단계(1분 교과 상식) → 3단계(십자말풀이 복습) 및 찬반 토론, 미래 직업 인터뷰
 
 ## 환경 변수 설정 (`.env` 및 Vercel Environment Variables)
-`.env.example`을 참고해 `.env` 파일에 아래 항목을 입력합니다.
+`.env.example`을 참고해 `.env` 파일(로컬) 및 Vercel Environment Variables(배포)에 아래 항목을 입력합니다.
+- `OPENAI_API_KEY`: **서버 전용** OpenAI API 키 (Vercel 서버리스 `/api/openai`에서만 사용되어 브라우저에 노출되지 않음)
 ```env
-VITE_OPENAI_API_KEY=
+OPENAI_API_KEY=
 VITE_FIREBASE_API_KEY=
 VITE_FIREBASE_AUTH_DOMAIN=
 VITE_FIREBASE_PROJECT_ID=

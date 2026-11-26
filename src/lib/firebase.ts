@@ -57,20 +57,18 @@ if (isFirebaseConfigured) {
 
 export { firebaseApp, firebaseAuth, firestoreDb, googleProvider };
 
-// VITE_TEACHER_EMAILS 파싱 헬퍼 (쉼표 구분, 소문자 정규화)
-export function getAllowedTeacherEmails(): string[] {
-  const raw = (import.meta.env.VITE_TEACHER_EMAILS as string | undefined) || '';
-  return raw
-    .split(',')
-    .map((email) => email.trim().toLowerCase())
-    .filter(Boolean);
-}
+// ========================================================
+// 미리 등록한 교사 UID 목록 (환경변수/config 연결 없이 직접 관리)
+// Firebase 콘솔 > Authentication > Users에서 교사 계정의 UID를 복사해 아래 배열에 넣으세요.
+// ========================================================
+export const TEACHER_UIDS: string[] = [
+  '여기에_교사_UID_입력',
+];
 
-// 이메일 기반 교사/학생 역할(role) 판별
-export function resolveUserRoleByEmail(email?: string | null): UserRole {
-  if (!email) return 'student';
-  const normalized = email.trim().toLowerCase();
-  const allowedTeachers = getAllowedTeacherEmails();
-  return allowedTeachers.includes(normalized) ? 'teacher' : 'student';
+// UID 기반 교사/학생 역할(role) 판별
+export function resolveUserRoleByUid(uid?: string | null): UserRole {
+  if (!uid) return 'student';
+  const normalized = uid.trim();
+  return TEACHER_UIDS.includes(normalized) ? 'teacher' : 'student';
 }
 

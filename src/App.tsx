@@ -35,7 +35,7 @@ import {
   isFirebaseConfigured,
   missingFirebaseEnvKeys,
   recordLearningActivity,
-  resolveUserRoleByEmail,
+  resolveUserRoleByUid,
   saveStudentProfile,
   signInWithGoogle,
   signOutGoogle,
@@ -124,7 +124,6 @@ export function App() {
   // Google 인증 및 교사/학생 역할
   const [isGoogleLoggedIn, setIsGoogleLoggedIn] = useState<boolean>(false);
   const [userRole, setUserRole] = useState<UserRole | null>(null);
-  const [teacherGuardNotice, setTeacherGuardNotice] = useState<string | null>(null);
 
   // 학생 및 지문 상태
   const [students, setStudents] = useState<StudentProfile[]>(SAMPLE_STUDENTS);
@@ -220,7 +219,6 @@ export function App() {
       if (authUser && profile && role) {
         setIsGoogleLoggedIn(true);
         setUserRole(role);
-        setTeacherGuardNotice(null);
         setStudents((prev) => {
           const exists = prev.some((p) => p.id === profile.id);
           return exists
@@ -273,29 +271,24 @@ export function App() {
   const handleRequestTeacherMode = () => {
     if (!isFirebaseConfigured) {
       const msg =
-        'Firebase 환경변수(.env)가 아직 설정되지 않았습니다. VITE_FIREBASE_* 및 VITE_TEACHER_EMAILS를 설정해 주세요.';
-      setTeacherGuardNotice(msg);
+        'Firebase 환경변수(.env)가 아직 설정되지 않았습니다. VITE_FIREBASE_* 설정을 확인해 주세요.';
       showToast(msg);
       return;
     }
 
-    if (!isGoogleLoggedIn || !currentStudent.email) {
-      const msg =
-        '교사 모드는 허용된 교사 Google 계정으로 먼저 로그인해야 접근할 수 있습니다.';
-      setTeacherGuardNotice(msg);
+    if (!isGoogleLoggedIn) {
+      const msg = '교사 모드는 먼저 Google 로그인을 해야 접근할 수 있습니다.';
       showToast(msg);
       return;
     }
 
-    const verifiedRole = resolveUserRoleByEmail(currentStudent.email);
+    const verifiedRole = resolveUserRoleByUid(currentStudent.id);
     if (verifiedRole !== 'teacher') {
-      const msg = `접근 불가: 현재 계정(${currentStudent.email})은 허용된 교사 이메일(VITE_TEACHER_EMAILS)에 포함되어 있지 않습니다.`;
-      setTeacherGuardNotice(msg);
+      const msg = `접근 불가: 현재 UID(${currentStudent.id})가 교사 UID 목록에 등록되어 있지 않습니다.`;
       showToast(msg);
       return;
     }
 
-    setTeacherGuardNotice(null);
     setShowWelcome(false);
     setActiveTab('teacher');
     showToast('👩‍🏫 교사 대시보드로 이동했습니다.');
@@ -306,7 +299,6 @@ export function App() {
     if (res.ok && res.profile && res.role) {
       setIsGoogleLoggedIn(true);
       setUserRole(res.role);
-      setTeacherGuardNotice(null);
       const profile = res.profile;
       setStudents((prev) => {
         const exists = prev.some((p) => p.id === profile.id);
@@ -318,11 +310,6 @@ export function App() {
       const userLogs = await fetchLearningLogs(profile.id);
       setLogs(userLogs);
       syncStudentRoutine(profile.id, userLogs);
-
-      if (res.role === 'teacher') {
-        setShowWelcome(false);
-        setActiveTab('teacher');
-      }
     }
     showToast(res.message);
   };
@@ -331,8 +318,8 @@ export function App() {
     await signOutGoogle();
     setIsGoogleLoggedIn(false);
     setUserRole(null);
-    setTeacherGuardNotice(null);
-    if (activeTab === 'teacher') setActiveTab('home');
+    setShowWelcome(true);
+    setActiveTab('home');
 
     const fallbackProfiles = await fetchStudentProfiles();
     const sampleOnly = fallbackProfiles.filter((p) => !p.isGoogleUser);
@@ -699,25 +686,13 @@ export function App() {
           missingEnvKeys={missingFirebaseEnvKeys}
           isGoogleLoggedIn={isGoogleLoggedIn}
           userRole={userRole}
-          teacherGuardNotice={teacherGuardNotice}
-          onUpdateStudentName={handleUpdateStudentName}
           onGoogleLogin={handleGoogleLogin}
           onGoogleLogout={handleGoogleLogout}
-          onRequestTeacherMode={handleRequestTeacherMode}
-          onStartRoutine={() => {
-            const targetStep = !routineProgress.step1ReadDone
-              ? 'read'
-              : !routineProgress.step2VocabDone
-              ? 'vocab'
-              : !routineProgress.step3QuizDone
-              ? 'quiz'
-              : 'read';
-            handleJumpToRoutineStep(targetStep);
-          }}
-          onEnterHome={() => {
+          onEnterStudent={() => {
             setShowWelcome(false);
             setActiveTab('home');
           }}
+          onEnterTeacher={handleRequestTeacherMode}
         />
       </>
     );

@@ -114,7 +114,7 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
         <ShieldAlert className="w-12 h-12 text-rose-500 mx-auto" />
         <h2 className="text-xl font-black text-slate-900">교사 전용 메뉴입니다</h2>
         <p className="text-sm text-slate-600 leading-relaxed">
-          허용된 교사 이메일(<code>VITE_TEACHER_EMAILS</code>)로 Google 로그인한 계정만 학생 학습 현황 대시보드를 열람할 수 있습니다.
+          <code>src/lib/firebase.ts</code>의 <code>TEACHER_UIDS</code>에 등록된 교사 UID로 Google 로그인한 계정만 학생 학습 현황 대시보드를 열람할 수 있습니다.
         </p>
       </div>
     );

@@ -17,13 +17,11 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // 허용된 교사 이메일 판별 (.env의 VITE_TEACHER_EMAILS와 동일하게 유지)
-    // 여러 명을 허용하려면 목록에 소문자로 쉼표(,) 구분하여 추가하세요.
+    // 허용된 교사 UID 판별 (src/lib/firebase.ts의 TEACHER_UIDS와 동일하게 유지)
     function isTeacher() {
       return isSignedIn()
-        && request.auth.token.email != null
-        && request.auth.token.email.lower() in [
-          'elisa030714@gmail.com'
+        && request.auth.uid in [
+          '여기에_교사_UID_입력'
         ];
     }
 

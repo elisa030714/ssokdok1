@@ -8,10 +8,9 @@ import type {
 } from '../types/ssokdok';
 
 // ========================================================
-// OpenAI API 보조 서비스 (제한적 활용 + 자동 로컬 Fallback)
-// 1) 주제/난이도 기반 맞춤형 보조 지문·퀴즈 생성
-// 2) 퀴즈 해설 심화 피드백 보조
-// 3) 토론 찬반 관점 피드백 보조
+// OpenAI API 보조 서비스 (Vercel 서버리스 /api/openai 우선 호출 + 자동 로컬 Fallback)
+// - 배포 환경에서는 서버리스 함수(/api/openai)가 Vercel 환경변수 OPENAI_API_KEY를 안전하게 사용합니다.
+// - API 키가 없거나 호출 실패 시 내장 로컬 데이터로 자동 Fallback 됩니다.
 // ========================================================
 
 const LS_OPENAI_KEY = 'ssokdok_openai_key_v1';
@@ -23,7 +22,7 @@ export function getSavedOpenAIKey(): string {
   } catch {
     // ignore
   }
-  return (import.meta.env.VITE_OPENAI_API_KEY as string | undefined)?.trim() || '';
+  return '';
 }
 
 export function saveLocalOpenAIKey(key: string): void {
@@ -35,6 +34,65 @@ export function saveLocalOpenAIKey(key: string): void {
     }
   } catch {
     // ignore
+  }
+}
+
+interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+// 공통 OpenAI 호출 헬퍼: 1순위 Vercel 서버리스(/api/openai) -> 2순위 로컬 테스트 키 -> 실패 시 null
+async function callOpenAIChat(params: {
+  messages: ChatMessage[];
+  temperature?: number;
+  jsonMode?: boolean;
+}): Promise<string | null> {
+  const payload = {
+    messages: params.messages,
+    temperature: params.temperature ?? 0.6,
+    ...(params.jsonMode ? { response_format: { type: 'json_object' } } : {}),
+  };
+
+  // 1. Vercel 서버리스 엔드포인트 (/api/openai -> process.env.OPENAI_API_KEY)
+  try {
+    const serverRes = await fetch('/api/openai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    if (serverRes.ok) {
+      const data = (await serverRes.json()) as { content?: string };
+      if (data?.content) return data.content.trim();
+    }
+  } catch {
+    // 로컬 vite dev 환경 등 /api/openai 미동작 시 아래 단계로 진행
+  }
+
+  // 2. 로컬 단독 테스트 시 설정 모달에 임시 입력한 키가 있는 경우에만 보조 호출
+  const localTestKey = getSavedOpenAIKey();
+  if (!localTestKey) return null;
+
+  try {
+    const directRes = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${localTestKey}`,
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        ...payload,
+      }),
+    });
+    if (!directRes.ok) return null;
+    const data = (await directRes.json()) as {
+      choices?: { message?: { content?: string } }[];
+    };
+    return data?.choices?.[0]?.message?.content?.trim() || null;
+  } catch {
+    return null;
   }
 }
 
@@ -168,11 +226,6 @@ export async function fetchAIRecommendation(
   student: StudentProfile,
   logs: LearningLog[]
 ): Promise<AIRecommendation> {
-  const apiKey = getSavedOpenAIKey();
-  if (!apiKey) {
-    return buildFallbackRecommendation(student, logs);
-  }
-
   try {
     const recentSummary = logs.slice(0, 5).map((l) => ({
       step: l.step,
@@ -180,35 +233,26 @@ export async function fetchAIRecommendation(
       score: l.score,
     }));
 
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        temperature: 0.6,
-        response_format: { type: 'json_object' },
-        messages: [
-          {
-            role: 'system',
-            content: '초등 5~6학년 문해력 학습 코치로서 유효한 JSON으로만 응답하세요.',
-          },
-          {
-            role: 'user',
-            content: `학생: ${student.name}(${student.grade}), 관심사: ${student.interests.join(', ')}, 최근기록: ${JSON.stringify(
-              recentSummary
-            )}.
+    const content = await callOpenAIChat({
+      temperature: 0.6,
+      jsonMode: true,
+      messages: [
+        {
+          role: 'system',
+          content: '초등 5~6학년 문해력 학습 코치로서 유효한 JSON으로만 응답하세요.',
+        },
+        {
+          role: 'user',
+          content: `학생: ${student.name}(${student.grade}), 관심사: ${student.interests.join(', ')}, 최근기록: ${JSON.stringify(
+            recentSummary
+          )}.
 키(headline, summary, nextStepTitle, nextStepReason, recommendedCategory, recommendedDifficulty)를 포함한 JSON으로 짧은 격려와 다음 학습 가이드를 작성하세요.`,
-          },
-        ],
-      }),
+        },
+      ],
     });
 
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data = await response.json();
-    const parsed = JSON.parse(data?.choices?.[0]?.message?.content || '{}');
+    if (!content) return buildFallbackRecommendation(student, logs);
+    const parsed = JSON.parse(content);
 
     return {
       headline: parsed.headline || `${student.name} 학생 맞춤 추천`,
@@ -237,38 +281,22 @@ export async function fetchQuizExplanationFeedback(params: {
       ? `정확해요! 지문의 핵심 맥락을 잘 짚어냈어요. (${params.baseExplanation})`
       : `"${params.selectedAnswer}"(으)로 헷갈리기 쉽지만, 본문의 중심 내용을 다시 떠올리면 "${params.correctAnswer}"이(가) 알맞아요. ${params.baseExplanation}`;
 
-  const apiKey = getSavedOpenAIKey();
-  if (!apiKey) return fallbackMsg;
-
-  try {
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
+  const content = await callOpenAIChat({
+    temperature: 0.5,
+    messages: [
+      {
+        role: 'system',
+        content:
+          '초등 5~6학년 학생에게 퀴즈 해설을 2문장 이내로 다정하고 쉽게 설명해 주는 문해력 선생님입니다.',
       },
-      body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        temperature: 0.5,
-        messages: [
-          {
-            role: 'system',
-            content:
-              '초등 5~6학년 학생에게 퀴즈 해설을 2문장 이내로 다정하고 쉽게 설명해 주는 문해력 선생님입니다.',
-          },
-          {
-            role: 'user',
-            content: `지문: ${params.passageTitle}\n문제: ${params.question}\n학생 선택: ${params.selectedAnswer}\n정답: ${params.correctAnswer}\n기본 해설: ${params.baseExplanation}\n위 학생이 왜 맞았거나 틀렸는지 쉽게 보충 설명해 주세요.`,
-          },
-        ],
-      }),
-    });
-    if (!response.ok) return fallbackMsg;
-    const data = await response.json();
-    return data?.choices?.[0]?.message?.content?.trim() || fallbackMsg;
-  } catch {
-    return fallbackMsg;
-  }
+      {
+        role: 'user',
+        content: `지문: ${params.passageTitle}\n문제: ${params.question}\n학생 선택: ${params.selectedAnswer}\n정답: ${params.correctAnswer}\n기본 해설: ${params.baseExplanation}\n위 학생이 왜 맞았거나 틀렸는지 쉽게 보충 설명해 주세요.`,
+      },
+    ],
+  });
+
+  return content || fallbackMsg;
 }
 
 // 토론 의견 작성 시 다양한 관점을 넓혀 주는 AI 코멘트 보조 (실패 시 로컬 피드백 반환)
@@ -280,38 +308,22 @@ export async function fetchDebatePerspectiveFeedback(params: {
   const opposite = params.stance === '찬성' ? '반대' : '찬성';
   const fallbackMsg = `${params.stance} 입장의 근거를 또렷하게 표현했어요! 한 걸음 더 나아가 "${opposite} 측 친구들은 어떤 점을 걱정할까?"도 함께 떠올려 보면 생각의 깊이가 두 배로 자라납니다.`;
 
-  const apiKey = getSavedOpenAIKey();
-  if (!apiKey) return fallbackMsg;
-
-  try {
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
+  const content = await callOpenAIChat({
+    temperature: 0.6,
+    messages: [
+      {
+        role: 'system',
+        content:
+          '초등 5~6학년 토론 수업 코치로서 학생의 의견을 칭찬하고, 반대 관점이나 추가 생각 거리를 2문장으로 짧게 제안하세요.',
       },
-      body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        temperature: 0.6,
-        messages: [
-          {
-            role: 'system',
-            content:
-              '초등 5~6학년 토론 수업 코치로서 학생의 의견을 칭찬하고, 반대 관점이나 추가 생각 거리를 2문장으로 짧게 제안하세요.',
-          },
-          {
-            role: 'user',
-            content: `논제: ${params.topicTitle}\n학생 입장: ${params.stance}\n학생 의견: ${params.opinion}`,
-          },
-        ],
-      }),
-    });
-    if (!response.ok) return fallbackMsg;
-    const data = await response.json();
-    return data?.choices?.[0]?.message?.content?.trim() || fallbackMsg;
-  } catch {
-    return fallbackMsg;
-  }
+      {
+        role: 'user',
+        content: `논제: ${params.topicTitle}\n학생 입장: ${params.stance}\n학생 의견: ${params.opinion}`,
+      },
+    ],
+  });
+
+  return content || fallbackMsg;
 }
 
 // 주제/난이도 기반 맞춤형 보조 지문·퀴즈 생성 (Fallback 내장)
@@ -409,9 +421,6 @@ export async function generateCustomPassage(
     };
   };
 
-  const apiKey = getSavedOpenAIKey();
-  if (!apiKey) return buildFallback();
-
   try {
     const prompt = `초등 ${difficulty} 학생을 위한 '${category}' 분야 짧은 교양 지문(키워드: ${topicWord})과 어휘·퀴즈를 JSON으로 생성하세요.
 형식:
@@ -428,26 +437,17 @@ export async function generateCustomPassage(
   ]
 }`;
 
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        temperature: 0.7,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: '항상 유효한 JSON 객체로만 응답하는 초등 교육 작가입니다.' },
-          { role: 'user', content: prompt },
-        ],
-      }),
+    const content = await callOpenAIChat({
+      temperature: 0.7,
+      jsonMode: true,
+      messages: [
+        { role: 'system', content: '항상 유효한 JSON 객체로만 응답하는 초등 교육 작가입니다.' },
+        { role: 'user', content: prompt },
+      ],
     });
 
-    if (!response.ok) return buildFallback();
-    const data = await response.json();
-    const parsed = JSON.parse(data?.choices?.[0]?.message?.content || '{}');
+    if (!content) return buildFallback();
+    const parsed = JSON.parse(content);
     const fb = buildFallback();
 
     return {

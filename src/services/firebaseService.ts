@@ -24,7 +24,7 @@ import {
   googleProvider,
   isFirebaseConfigured,
   missingFirebaseEnvKeys,
-  resolveUserRoleByEmail,
+  resolveUserRoleByUid,
 } from '../lib/firebase';
 import type {
   ActivityType,
@@ -53,7 +53,7 @@ export function getStorageMode(): 'firebase' | 'local' {
   return isFirebaseConfigured && firestoreDb ? 'firebase' : 'local';
 }
 
-export { isFirebaseConfigured, missingFirebaseEnvKeys, resolveUserRoleByEmail };
+export { isFirebaseConfigured, missingFirebaseEnvKeys, resolveUserRoleByUid };
 
 // localStorage 키 상수 (Firebase 미설정 시 방어용 로컬 저장소)
 const LS_PROFILES_KEY = 'ssokdok_profiles_v2';
@@ -146,7 +146,7 @@ export function studentProfileToUserRecord(
     email: profile.email || '',
     displayName: profile.name,
     photoURL: profile.photoURL || '',
-    role: roleOverride || profile.role || resolveUserRoleByEmail(profile.email),
+    role: roleOverride || profile.role || resolveUserRoleByUid(profile.id),
     lastLoginAt: new Date().toISOString(),
     xp: profile.totalXp,
     todayXp: profile.todayXp,
@@ -167,12 +167,12 @@ export function studentProfileToUserRecord(
   };
 }
 
-// 로그인한 Firebase User를 Firestore users/{uid}에 저장·갱신
+// 로그인한 Firebase User를 Firestore users/{uid}에 저장·갱신 (UID 기반 교사/학생 분기)
 export async function upsertAuthenticatedUser(firebaseUser: User): Promise<{
   profile: StudentProfile;
   role: UserRole;
 }> {
-  const role = resolveUserRoleByEmail(firebaseUser.email);
+  const role = resolveUserRoleByUid(firebaseUser.uid);
   const nowIso = new Date().toISOString();
   const today = getTodayDateString();
 
@@ -299,7 +299,7 @@ export function subscribeToAuthState(
       callback({ authUser: user, profile, role });
     } catch (error) {
       console.error('[쏙독 Auth] 사용자 동기화 실패:', error);
-      const fallbackRole = resolveUserRoleByEmail(user.email);
+      const fallbackRole = resolveUserRoleByUid(user.uid);
       callback({
         authUser: user,
         profile: {

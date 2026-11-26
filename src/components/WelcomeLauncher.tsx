@@ -1,15 +1,11 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
-  Compass,
   Flame,
   GraduationCap,
-  Lock,
   LogOut,
   Play,
   Star,
-  Unlock,
 } from 'lucide-react';
 import type {
   DailyRoutineProgress,
@@ -27,13 +23,10 @@ interface WelcomeLauncherProps {
   missingEnvKeys: string[];
   isGoogleLoggedIn: boolean;
   userRole: UserRole | null;
-  teacherGuardNotice: string | null;
-  onUpdateStudentName: (name: string) => Promise<void>;
   onGoogleLogin: () => Promise<void>;
   onGoogleLogout: () => Promise<void>;
-  onRequestTeacherMode: () => void;
-  onStartRoutine: () => void;
-  onEnterHome: () => void;
+  onEnterStudent: () => void;
+  onEnterTeacher: () => void;
 }
 
 export const WelcomeLauncher: React.FC<WelcomeLauncherProps> = ({
@@ -44,17 +37,11 @@ export const WelcomeLauncher: React.FC<WelcomeLauncherProps> = ({
   missingEnvKeys,
   isGoogleLoggedIn,
   userRole,
-  teacherGuardNotice,
-  onUpdateStudentName,
   onGoogleLogin,
   onGoogleLogout,
-  onRequestTeacherMode,
-  onStartRoutine,
-  onEnterHome,
+  onEnterStudent,
+  onEnterTeacher,
 }) => {
-  const [editingName, setEditingName] = useState(false);
-  const [nameInput, setNameInput] = useState(student.name);
-
   const levelInfo = getLevelInfo(student.totalXp);
   const dailyPercent = Math.min(
     100,
@@ -66,14 +53,6 @@ export const WelcomeLauncher: React.FC<WelcomeLauncherProps> = ({
     routineProgress.step2VocabDone,
     routineProgress.step3QuizDone,
   ].filter(Boolean).length;
-  const isAllUnlocked = doneCount === 3;
-
-  const handleSaveName = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!nameInput.trim()) return;
-    await onUpdateStudentName(nameInput.trim());
-    setEditingName(false);
-  };
 
   return (
     <div className="min-h-screen bg-[#faf8f2] flex flex-col items-center justify-center p-4 sm:p-6 space-y-4">
@@ -81,241 +60,144 @@ export const WelcomeLauncher: React.FC<WelcomeLauncherProps> = ({
         <div className="max-w-lg w-full p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-left space-y-1">
           <div className="flex items-center gap-1.5 text-xs font-black text-amber-900">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>Firebase 환경변수 설정 안내 (현재 로컬 체험 모드)</span>
+            <span>Firebase 환경변수 설정 안내</span>
           </div>
           <p className="text-[11px] text-amber-800 leading-relaxed">
-            <code>.env</code>에 <strong>{missingEnvKeys.join(', ')}</strong> 항목을 입력하면 Google 로그인 및 Firestore 클라우드 저장이 활성화됩니다.
+            <code>.env</code>에 <strong>{missingEnvKeys.join(', ')}</strong> 항목을 입력하면 Google 로그인 및 Firestore 저장이 활성화됩니다.
           </p>
         </div>
       )}
 
-      <div className="max-w-lg w-full bg-white rounded-[32px] p-6 sm:p-8 border-2 border-[#e7e2d3] shadow-lg space-y-5 text-center">
-        {/* 상단 출처 배지 & 인사 */}
+      <div className="max-w-lg w-full bg-white rounded-[32px] p-6 sm:p-8 border-2 border-[#e7e2d3] shadow-lg space-y-6 text-center">
+        {/* 상단 브랜드 & 출처 배지 */}
         <div className="space-y-2">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">
             <span>📘 {BUKDODUM_CITATION_TEXT} 기반</span>
           </div>
 
-          <div className="pt-1 flex justify-center">
-            {student.photoURL ? (
+          <div className="pt-2 flex justify-center">
+            {isGoogleLoggedIn && student.photoURL ? (
               <img
                 src={student.photoURL}
                 alt={student.name}
-                className="w-16 h-16 rounded-full object-cover border-4 border-emerald-200 shadow-xs"
+                className="w-20 h-20 rounded-full object-cover border-4 border-emerald-200 shadow-xs"
               />
             ) : (
-              <div className="text-5xl">{student.avatarEmoji}</div>
+              <div className="w-20 h-20 rounded-3xl bg-emerald-50 border-2 border-emerald-200 flex items-center justify-center text-4xl">
+                {isGoogleLoggedIn ? student.avatarEmoji : '🌱'}
+              </div>
             )}
           </div>
 
-          <h1 className="text-2xl font-extrabold text-slate-900">
-            반가워요, {student.name}!
-          </h1>
-
-          {isGoogleLoggedIn ? (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-sky-50 border border-sky-200 text-xs font-extrabold text-sky-800">
-              <span>{student.email}</span>
-              <span>·</span>
-              <span className={userRole === 'teacher' ? 'text-rose-700' : 'text-emerald-700'}>
-                {userRole === 'teacher' ? '👩‍🏫 교사' : '🎒 학생'}
-              </span>
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              <p className="text-xs font-bold text-emerald-700">
-                {levelInfo.emoji} Lv.{levelInfo.level} {levelInfo.title} · 누적 {student.totalXp} XP
+          {!isGoogleLoggedIn ? (
+            <>
+              <h1 className="text-2xl sm:text-3xl font-black text-slate-900">
+                아침 5분 문해력 루틴, 쏙독
+              </h1>
+              <p className="text-sm font-semibold text-slate-500">
+                Google 계정으로 로그인하여 오늘의 학습을 시작하세요.
               </p>
-              {!editingName ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNameInput(student.name);
-                    setEditingName(true);
-                  }}
-                  className="text-[11px] font-bold text-slate-400 hover:text-emerald-700 underline cursor-pointer"
-                >
-                  내 이름 바꾸기
-                </button>
-              ) : (
-                <form onSubmit={handleSaveName} className="flex gap-1.5 justify-center pt-1">
-                  <input
-                    type="text"
-                    value={nameInput}
-                    onChange={(e) => setNameInput(e.target.value)}
-                    placeholder="내 이름 입력"
-                    className="text-xs px-3 py-1.5 rounded-xl border border-slate-300 font-bold w-36"
-                  />
-                  <button
-                    type="submit"
-                    className="text-xs px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-extrabold cursor-pointer"
-                  >
-                    저장
-                  </button>
-                </form>
-              )}
-            </div>
+            </>
+          ) : (
+            <>
+              <h1 className="text-2xl font-black text-slate-900">
+                반가워요, {student.name}!
+              </h1>
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-sky-50 border border-sky-200 text-xs font-extrabold text-sky-800">
+                <span>{student.email}</span>
+                <span>·</span>
+                <span className={userRole === 'teacher' ? 'text-rose-700' : 'text-emerald-700'}>
+                  {userRole === 'teacher' ? '👩‍🏫 교사 계정' : '🎒 학생 계정'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400 font-mono select-all">
+                내 UID: {student.id}
+              </p>
+            </>
           )}
         </div>
 
-        {/* Google 계정 로그인 / 로그아웃 */}
-        <div>
-          {!isGoogleLoggedIn ? (
+        {/* 로그인 전: Google 로그인 버튼만 표시 */}
+        {!isGoogleLoggedIn ? (
+          <div className="space-y-3 pt-1">
             <button
               type="button"
               onClick={onGoogleLogin}
-              className="btn-3d w-full py-3 px-5 rounded-2xl border-2 border-sky-300 bg-sky-50 hover:bg-sky-100 text-xs sm:text-sm font-black text-sky-900 flex items-center justify-center gap-2 shadow-[0_3px_0_#7dd3fc] cursor-pointer"
+              className="btn-3d w-full py-4 px-6 rounded-2xl border-2 border-sky-400 bg-sky-500 hover:bg-sky-600 text-white text-base font-black flex items-center justify-center gap-2.5 shadow-[0_5px_0_#0284c7] cursor-pointer"
             >
-              <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center font-black text-sky-600">
+              <span className="w-7 h-7 rounded-full bg-white flex items-center justify-center font-black text-sky-600 text-sm">
                 G
               </span>
-              <span>Google 계정으로 로그인 (내 기록 안전 저장)</span>
+              <span>Google 로그인</span>
             </button>
-          ) : (
-            <div className="flex gap-2">
+          </div>
+        ) : (
+          /* 로그인 후: 요약 정보 + 역할별 입장 버튼 + 로그아웃 버튼 */
+          <div className="space-y-5">
+            {/* 연속 학습일 · 누적 XP · 오늘 목표 */}
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="p-3 rounded-2xl bg-orange-50 border-2 border-orange-200 flex flex-col items-center">
+                <span className="text-[11px] font-extrabold text-orange-700 flex items-center gap-0.5">
+                  <Flame className="w-3.5 h-3.5 fill-orange-500 text-orange-500" /> 연속일
+                </span>
+                <p className="text-xl font-black text-orange-600 mt-0.5">{student.streakDays}일</p>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-amber-50 border-2 border-amber-200 flex flex-col items-center">
+                <span className="text-[11px] font-extrabold text-amber-800 flex items-center gap-0.5">
+                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" /> Lv.{levelInfo.level}
+                </span>
+                <p className="text-xl font-black text-amber-800 mt-0.5">{student.totalXp} XP</p>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-emerald-50 border-2 border-emerald-200 flex flex-col items-center">
+                <span className="text-[11px] font-extrabold text-emerald-700">오늘 목표</span>
+                <p className="text-xl font-black text-emerald-700 mt-0.5">{dailyPercent}%</p>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-[#faf8f2] border border-[#e7e2d3] text-xs font-bold text-slate-600 flex items-center justify-between">
+              <span className="truncate">
+                📌 {currentPassage.unitNumber}단원 '{currentPassage.unitConcept}'
+              </span>
+              <span className="text-emerald-700 shrink-0 ml-2">{doneCount}/3단계 완료</span>
+            </div>
+
+            {/* 역할별 입장 버튼 분기:
+                - 교사 계정(userRole === 'teacher'): '교사 입장' + '학생 입장' 모두 표시
+                - 학생 계정(userRole !== 'teacher'): '학생 입장'만 표시 */}
+            <div className="space-y-3">
               {userRole === 'teacher' && (
                 <button
                   type="button"
-                  onClick={onRequestTeacherMode}
-                  className="btn-3d flex-1 py-2.5 px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 text-amber-300 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                  onClick={onEnterTeacher}
+                  className="btn-3d w-full py-4 px-6 rounded-2xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black text-base sm:text-lg shadow-[0_5px_0_#0f172a] flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <GraduationCap className="w-4 h-4" />
-                  <span>교사 대시보드 바로가기</span>
+                  <GraduationCap className="w-5 h-5" />
+                  <span>교사 입장</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={onEnterStudent}
+                className="btn-3d w-full py-4 px-6 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-black text-base sm:text-lg shadow-[0_5px_0_#15803d] flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Play className="w-5 h-5 fill-white" />
+                <span>학생 입장</span>
+              </button>
+
               <button
                 type="button"
                 onClick={onGoogleLogout}
-                className="py-2.5 px-4 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:text-rose-700 text-xs font-extrabold text-slate-600 flex items-center justify-center gap-1 cursor-pointer ml-auto"
+                className="w-full py-3 px-4 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:text-rose-700 text-xs sm:text-sm font-extrabold text-slate-600 flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-4 h-4" />
                 <span>로그아웃</span>
               </button>
             </div>
-          )}
-        </div>
-
-        {/* 연속 학습일(Streak) · 누적 XP · 오늘의 목표 달성률 */}
-        <div className="grid grid-cols-3 gap-2.5">
-          <div className="p-3 rounded-2xl bg-orange-50 border-2 border-orange-200 flex flex-col items-center">
-            <span className="text-[11px] font-extrabold text-orange-700 flex items-center gap-0.5">
-              <Flame className="w-3.5 h-3.5 fill-orange-500 text-orange-500" /> 연속일
-            </span>
-            <p className="text-xl font-black text-orange-600 mt-0.5">{student.streakDays}일</p>
           </div>
-
-          <div className="p-3 rounded-2xl bg-amber-50 border-2 border-amber-200 flex flex-col items-center">
-            <span className="text-[11px] font-extrabold text-amber-800 flex items-center gap-0.5">
-              <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" /> 누적 XP
-            </span>
-            <p className="text-xl font-black text-amber-800 mt-0.5">{student.totalXp}</p>
-          </div>
-
-          <div className="p-3 rounded-2xl bg-emerald-50 border-2 border-emerald-200 flex flex-col items-center">
-            <span className="text-[11px] font-extrabold text-emerald-700">오늘 목표</span>
-            <p className="text-xl font-black text-emerald-700 mt-0.5">{dailyPercent}%</p>
-          </div>
-        </div>
-
-        {/* 단원 진행 상태 + 5분 기본 루틴 흐름 안내 */}
-        <div className="p-4 rounded-2xl bg-[#faf8f2] border-2 border-[#e7e2d3] text-left space-y-2.5">
-          <div className="flex items-center justify-between text-xs font-black">
-            <span className="text-slate-800 truncate">
-              📌 현재 단원: {currentPassage.unitNumber}단원 '{currentPassage.unitConcept}' ({currentPassage.stageNumber}단계)
-            </span>
-            <span className="text-emerald-700 shrink-0 ml-2">{doneCount}/3단계 완료</span>
-          </div>
-
-          <div className="grid grid-cols-3 gap-1.5 text-[11px] font-extrabold text-center">
-            <div
-              className={`py-1.5 px-1 rounded-xl border ${
-                routineProgress.step1ReadDone
-                  ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
-                  : 'bg-white border-slate-200 text-slate-600'
-              }`}
-            >
-              1. 글 읽기 {routineProgress.step1ReadDone ? '✓' : ''}
-            </div>
-            <div
-              className={`py-1.5 px-1 rounded-xl border ${
-                routineProgress.step2VocabDone
-                  ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
-                  : 'bg-white border-slate-200 text-slate-600'
-              }`}
-            >
-              2. 어휘·한자 {routineProgress.step2VocabDone ? '✓' : ''}
-            </div>
-            <div
-              className={`py-1.5 px-1 rounded-xl border ${
-                routineProgress.step3QuizDone
-                  ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
-                  : 'bg-white border-slate-200 text-slate-600'
-              }`}
-            >
-              3. 맥락 퀴즈 {routineProgress.step3QuizDone ? '✓' : ''}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between pt-1 text-[11px] font-bold">
-            <span className="text-slate-500">
-              자투리 확장 활동 (십자말풀이·토론·진로·상식)
-            </span>
-            {isAllUnlocked ? (
-              <span className="inline-flex items-center gap-1 text-emerald-600 font-black">
-                <Unlock className="w-3.5 h-3.5" /> 잠금 해제됨!
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-amber-700 font-black">
-                <Lock className="w-3.5 h-3.5" /> 1~3단계 후 열림
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* 메인 진입 버튼 */}
-        <div className="space-y-2.5">
-          <button
-            onClick={onStartRoutine}
-            className="btn-3d w-full py-4 px-6 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-base sm:text-lg shadow-[0_5px_0_#15803d] flex items-center justify-center gap-2 cursor-pointer"
-          >
-            {isAllUnlocked ? (
-              <>
-                <CheckCircle2 className="w-5 h-5" />
-                <span>기본 루틴 완주! 복습·새 단원 시작</span>
-              </>
-            ) : (
-              <>
-                <Play className="w-5 h-5 fill-white" />
-                <span>5분 기본 루틴 {doneCount + 1}단계 시작하기</span>
-              </>
-            )}
-          </button>
-
-          <button
-            onClick={onEnterHome}
-            className="w-full py-3 px-6 rounded-2xl bg-[#f5f2e9] hover:bg-[#ebe6d8] text-slate-700 font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Compass className="w-4 h-4 text-slate-600" />
-            <span>홈 대시보드 보기</span>
-          </button>
-        </div>
-
-        {/* 교사 모드 진입 (다른 친구 프로필 목록은 노출하지 않음!) */}
-        <div className="pt-3 border-t border-slate-100 space-y-2.5">
-          <button
-            type="button"
-            onClick={onRequestTeacherMode}
-            className="w-full py-2.5 px-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-600 flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <GraduationCap className="w-4 h-4 text-slate-500" />
-            <span>교사 모드로 들어가기 (학생 현황)</span>
-          </button>
-
-          {teacherGuardNotice && (
-            <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 text-left">
-              🔒 {teacherGuardNotice}
-            </div>
-          )}
-        </div>
+        )}
       </div>
     </div>
   );

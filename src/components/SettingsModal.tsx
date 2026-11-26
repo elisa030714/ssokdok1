@@ -94,7 +94,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <span>교사 대시보드 (학생 학습 현황)</span>
             </p>
             <p className="text-xs text-slate-600">
-              <code>VITE_TEACHER_EMAILS</code>에 등록된 교사 이메일만 진입할 수 있습니다.
+              <code>src/lib/firebase.ts</code>의 <code>TEACHER_UIDS</code>에 등록된 교사 UID만 진입할 수 있습니다.
             </p>
           </div>
           <button
@@ -112,14 +112,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="p-4 rounded-2xl bg-sky-50/70 border border-sky-200 space-y-2.5">
           <div className="flex items-center gap-2 font-bold text-sm text-slate-800">
             <KeyRound className="w-4 h-4 text-sky-600" />
-            <span>OpenAI API 키 설정</span>
+            <span>OpenAI API 연결 (Vercel 서버리스 + 임시 테스트 키)</span>
           </div>
+          <p className="text-[11px] text-slate-600 leading-relaxed">
+            배포 환경에서는 서버(<code>/api/openai</code>)의 <code>OPENAI_API_KEY</code>를 안전하게 사용합니다. 로컬 <code>vite dev</code> 단독 테스트 시에만 아래 칸에 임시 키를 입력해 쓸 수 있어요.
+          </p>
           <div className="flex gap-2">
             <input
               type="password"
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
-              placeholder="sk-... (또는 .env VITE_OPENAI_API_KEY 사용)"
+              placeholder="로컬 단독 테스트용 sk-... (Vercel 배포 시 비워두세요)"
               className="flex-1 text-xs px-3 py-2 rounded-xl border border-sky-200 bg-white focus:outline-none focus:ring-2 focus:ring-sky-400"
             />
             <button
