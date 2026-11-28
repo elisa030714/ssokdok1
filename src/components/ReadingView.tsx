@@ -13,12 +13,14 @@ import {
 } from 'lucide-react';
 import type {
   DailyRoutineProgress,
+  LearningLog,
   QuestionAnswerDetail,
   ReadingPassage,
   StudentProfile,
   TopicCategory,
   VocabAnnotation,
 } from '../types/ssokdok';
+import { getTodayDateString } from '../data/sampleData';
 import {
   fetchQuizExplanationFeedback,
   generateCustomPassage,
@@ -26,6 +28,7 @@ import {
 
 interface ReadingViewProps {
   passages: ReadingPassage[];
+  logs: LearningLog[];
   selectedPassageId: string;
   onSelectPassageId: (id: string) => void;
   routineProgress: DailyRoutineProgress;
@@ -40,6 +43,7 @@ interface ReadingViewProps {
     totalCount: number;
     answers: QuestionAnswerDetail[];
     wrongTopics: string[];
+    isReview: boolean;
   }) => Promise<void>;
   onGoExtensionCorner: (tab: 'crossword' | 'debate' | 'career' | 'trivia') => void;
 }
@@ -54,6 +58,7 @@ const CATEGORIES: TopicCategory[] = [
 
 export const ReadingView: React.FC<ReadingViewProps> = ({
   passages,
+  logs,
   selectedPassageId,
   onSelectPassageId,
   routineProgress,
@@ -256,9 +261,46 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
         totalCount: currentPassage.quizzes.length,
         answers: answerRecords,
         wrongTopics,
+        isReview: isReviewMode,
       });
       setSaving(false);
       setStepMode('done');
+    }
+  };
+
+  const todayStr = getTodayDateString();
+  const passageQuizLogs = logs.filter(
+    (l) => l.contentId === currentPassage.id && l.step === '어휘퀴즈'
+  );
+  const solvedTodayLog = passageQuizLogs.find((l) => l.createdAt.startsWith(todayStr));
+  const wasCompletedBefore =
+    student.completedIds.includes(currentPassage.id) || passageQuizLogs.length > 0;
+  const isSolvedToday = Boolean(solvedTodayLog);
+  const isReviewMode = wasCompletedBefore && !isSolvedToday;
+  const effectiveXp = isReviewMode ? 10 : currentPassage.xpReward;
+
+  const allVocabChecked = currentPassage.vocabList.every((v) =>
+    checkedWords.includes(v.word)
+  );
+  const remainingVocabCount = currentPassage.vocabList.filter(
+    (v) => !checkedWords.includes(v.word)
+  ).length;
+
+  const unlearnedPassages = passages.filter(
+    (p) => !student.completedIds.includes(p.id) && p.id !== currentPassage.id
+  );
+
+  const handleOpenNextUnlearnedPassage = () => {
+    if (unlearnedPassages.length > 0) {
+      const randomIdx = Math.floor(Math.random() * unlearnedPassages.length);
+      handleSelectPassage(unlearnedPassages[randomIdx].id);
+      return;
+    }
+    const otherPassages = passages.filter((p) => p.id !== currentPassage.id);
+    if (otherPassages.length > 0) {
+      handleSelectPassage(otherPassages[0].id);
+    } else {
+      setStepMode('read');
     }
   };
 
@@ -324,6 +366,12 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
         <div className="flex gap-2 overflow-x-auto pb-1">
           {visiblePassages.map((p) => {
             const selected = p.id === currentPassage.id;
+            const pSolvedToday = logs.some(
+              (l) =>
+                l.contentId === p.id &&
+                l.step === '어휘퀴즈' &&
+                l.createdAt.startsWith(todayStr)
+            );
             const done = student.completedIds.includes(p.id);
             return (
               <button
@@ -335,11 +383,19 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
                     : 'bg-[#faf8f2] border-transparent hover:border-slate-200'
                 }`}
               >
-                <div className="flex items-center justify-between gap-1 text-[11px] font-extrabold text-emerald-700">
+                <div className="flex items-center justify-between gap-1.5 text-[11px] font-extrabold text-emerald-700">
                   <span>
                     {p.unitNumber > 0 ? `${p.unitNumber}단원 · ${p.stageNumber}단계` : 'AI 보충'}
                   </span>
-                  {done && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
+                  {pSolvedToday ? (
+                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px]">
+                      오늘 완료
+                    </span>
+                  ) : done ? (
+                    <span className="px-1.5 py-0.5 rounded-md bg-sky-100 text-sky-800 text-[10px]">
+                      복습 +10XP
+                    </span>
+                  ) : null}
                 </div>
                 <p className="font-extrabold text-xs sm:text-sm text-slate-900 truncate mt-0.5">
                   {p.title}
@@ -670,28 +726,100 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
             })}
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-3 pt-2">
+          <div className="space-y-2 pt-2">
+            {!allVocabChecked && (
+              <p className="text-xs font-extrabold text-amber-700 text-center">
+                🔒 아직 확인하지 않은 단어가 {remainingVocabCount}개 있어요! 위의 모든 단어 카드를 터치해 주세요.
+              </p>
+            )}
             <button
+              disabled={!allVocabChecked}
               onClick={() => {
-                const allWords = currentPassage.vocabList.map((v) => v.word);
-                setCheckedWords(allWords);
+                if (!allVocabChecked) return;
                 void handleFinishStep2();
               }}
-              className="btn-3d flex-1 py-4 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-black text-lg shadow-[0_5px_0_#b45309] flex items-center justify-center gap-2 cursor-pointer"
+              className="btn-3d w-full py-4 rounded-2xl bg-amber-500 hover:bg-amber-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-black text-lg shadow-[0_5px_0_#b45309] disabled:shadow-none flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
             >
               <BookOpen className="w-5 h-5" />
-              <span>2단계 어휘 확인 완료! 3단계 맥락 퀴즈 풀기 ▶</span>
+              <span>
+                {allVocabChecked
+                  ? '2단계 어휘 확인 완료! 3단계 맥락 퀴즈 풀기 ▶'
+                  : `모든 어휘(${checkedWords.length}/${currentPassage.vocabList.length})를 확인하면 열려요`}
+              </span>
             </button>
           </div>
         </section>
       )}
 
+      {/* ==================== 3단계: 오늘 이미 푼 지문이면 풀이 결과 확인 전용 뷰 ==================== */}
+      {stepMode === 'quiz' && isSolvedToday && solvedTodayLog && (
+        <section className="bg-white rounded-[32px] p-6 sm:p-8 border-2 border-emerald-300 space-y-5 shadow-xs">
+          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1">
+            <span className="text-xs font-black text-emerald-800">
+              ✅ 오늘 이미 학습을 마친 지문이에요!
+            </span>
+            <h2 className="text-lg sm:text-xl font-black text-slate-900">
+              오늘 푼 과정 확인하기 (점수: {solvedTodayLog.score ?? 100}% · {solvedTodayLog.correctCount ?? 0}/{solvedTodayLog.totalQuestions}문항)
+            </h2>
+            <p className="text-xs text-slate-600 font-semibold">
+              학습 당일에는 문제를 다시 풀 수 없어요. 다른 날에 다시 오면 '복습하기(+10 XP)'로 풀 수 있어요!
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            {currentPassage.quizzes.map((q, idx) => {
+              const recorded = solvedTodayLog.answers?.find((a) => a.questionId === q.id);
+              return (
+                <div
+                  key={q.id}
+                  className="p-4 rounded-2xl bg-[#faf8f2] border border-[#e7e2d3] space-y-2"
+                >
+                  <p className="text-xs sm:text-sm font-bold text-slate-500">
+                    Q{idx + 1}. {q.question}
+                  </p>
+                  {recorded && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
+                      <span
+                        className={`px-2.5 py-1 rounded-lg ${
+                          recorded.isCorrect
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-rose-100 text-rose-800'
+                        }`}
+                      >
+                        내 답: {recorded.selectedAnswer} ({recorded.isCorrect ? '정답' : '오답'})
+                      </span>
+                      {!recorded.isCorrect && (
+                        <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800">
+                          정답: {recorded.correctAnswer}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <p className="text-sm sm:text-base font-extrabold text-slate-900 bg-white p-3.5 rounded-xl border border-emerald-200 leading-relaxed">
+                    💡 해설: {q.explanation}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+
+          <button
+            onClick={handleOpenNextUnlearnedPassage}
+            className="btn-3d w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-black text-base shadow-[0_4px_0_#15803d] cursor-pointer"
+          >
+            {unlearnedPassages.length > 0
+              ? `아직 안 읽은 『북돋움』 지문 도전하기 (${unlearnedPassages.length}편 남음) ▶`
+              : '다른 단원 지문 보러 가기 ▶'}
+          </button>
+        </section>
+      )}
+
       {/* ==================== 3단계: 맥락 이해 퀴즈 & 해설 ==================== */}
-      {stepMode === 'quiz' && currentQuiz && (
+      {stepMode === 'quiz' && !isSolvedToday && currentQuiz && (
         <section className="bg-white rounded-[32px] p-6 sm:p-8 border-2 border-[#e7e2d3] space-y-6 shadow-xs">
           <div className="flex items-center gap-3">
             <span className="text-xs font-black text-teal-800 bg-teal-100 px-3 py-1 rounded-xl">
-              필수 3단계 · 맥락 퀴즈
+              {isReviewMode ? '🔄 복습하기 (+10 XP)' : '필수 3단계 · 맥락 퀴즈'}
             </span>
             <div className="flex-1 h-3.5 bg-slate-100 rounded-full overflow-hidden">
               <div
@@ -706,7 +834,14 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
             </span>
           </div>
 
-          <h2 className="text-xl sm:text-2xl font-black text-slate-900 leading-snug">
+          {/* 정답 확인 후에는 문제 글씨를 작게 줄여 정답 해설이 훨씬 돋보이게 구성 */}
+          <h2
+            className={`leading-snug transition-all ${
+              answerChecked
+                ? 'text-sm sm:text-base font-bold text-slate-500'
+                : 'text-xl sm:text-2xl font-black text-slate-900'
+            }`}
+          >
             Q{quizIndex + 1}. {currentQuiz.question}
           </h2>
 
@@ -770,34 +905,34 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
             />
           )}
 
-          {/* 해설 확인 및 AI 보충 설명 */}
+          {/* 해설 확인 및 AI 보충 설명 (문제보다 크게 강조!) */}
           {answerChecked && (
             <div
-              className={`p-4 rounded-2xl border-2 space-y-2.5 ${
+              className={`p-6 rounded-3xl border-2 space-y-3.5 shadow-sm ${
                 isCurrentRight
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
-                  : 'bg-rose-50 border-rose-300 text-rose-950'
+                  ? 'bg-emerald-50 border-emerald-400 text-emerald-950'
+                  : 'bg-rose-50 border-rose-400 text-rose-950'
               }`}
             >
-              <div className="flex items-start gap-2.5">
+              <div className="flex items-start gap-3">
                 {isCurrentRight ? (
-                  <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="w-7 h-7 text-emerald-600 shrink-0 mt-0.5" />
                 ) : (
-                  <XCircle className="w-6 h-6 text-rose-600 shrink-0 mt-0.5" />
+                  <XCircle className="w-7 h-7 text-rose-600 shrink-0 mt-0.5" />
                 )}
-                <div className="space-y-1">
-                  <p className="font-black text-base">
+                <div className="space-y-2">
+                  <p className="font-black text-xl sm:text-2xl">
                     {isCurrentRight
                       ? '딩동댕! 정답이에요! 🎉'
                       : `아차! 정답은 "${currentQuiz.correctAnswer}"입니다.`}
                   </p>
-                  <p className="text-sm font-medium leading-relaxed">
-                    <strong>해설:</strong> {currentQuiz.explanation}
+                  <p className="text-base sm:text-lg font-extrabold leading-relaxed bg-white/85 p-4 rounded-2xl border border-white">
+                    💡 정답 해설: {currentQuiz.explanation}
                   </p>
                 </div>
               </div>
 
-              <div className="pl-8">
+              <div className="pl-10">
                 {!aiTutorTip ? (
                   <button
                     type="button"
@@ -809,7 +944,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
                     <span>{loadingTip ? '선생님이 설명 준비 중...' : 'AI 선생님 보충 해설 듣기'}</span>
                   </button>
                 ) : (
-                  <p className="text-xs font-semibold bg-white/90 text-slate-800 p-3 rounded-xl border border-sky-200">
+                  <p className="text-sm font-semibold bg-white/90 text-slate-800 p-3.5 rounded-xl border border-sky-200">
                     🤖 <strong>AI 보충 해설:</strong> {aiTutorTip}
                   </p>
                 )}
@@ -835,7 +970,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
                 ? '학습 기록 저장 중...'
                 : quizIndex + 1 < currentPassage.quizzes.length
                 ? '다음 문제 풀기 ▶'
-                : `3단계 완료! +${currentPassage.xpReward} XP 받고 확장 활동 열기 🔓`}
+                : `3단계 완료! +${effectiveXp} XP 받고 확장 활동 열기 🔓`}
             </button>
           )}
         </section>
@@ -892,10 +1027,12 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
 
           {isAll3StepsUnlocked && (
             <button
-              onClick={() => setStepMode('read')}
-              className="text-xs font-extrabold text-slate-500 underline cursor-pointer"
+              onClick={handleOpenNextUnlearnedPassage}
+              className="text-xs font-extrabold text-emerald-700 hover:text-emerald-900 underline cursor-pointer"
             >
-              다른 『북돋움』 단원 지문 더 읽어보기
+              {unlearnedPassages.length > 0
+                ? `다른 『북돋움』 단원 미학습 지문 더 읽어보기 (${unlearnedPassages.length}편 남음)`
+                : '다른 『북돋움』 단원 지문 복습하러 가기'}
             </button>
           )}
         </section>

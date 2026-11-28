@@ -28,22 +28,23 @@ export function getTodayDateString(): string {
   return `${y}-${m}-${d}`;
 }
 
-// 초등학생 동기 부여를 위한 레벨 & 칭호 시스템
-const LEVEL_TITLES = [
-  { title: '새싹 독서가', emoji: '🌱' },
-  { title: '호기심 탐험가', emoji: '🔍' },
-  { title: '어휘 마법사', emoji: '✨' },
-  { title: '교양 척척박사', emoji: '🎓' },
-  { title: '생각 대장장이', emoji: '🏆' },
-  { title: '전설의 쏙독왕', emoji: '👑' },
+// 초등학생 동기 부여를 위한 레벨 & 칭호 시스템 (총 6레벨)
+export const LEVEL_TITLES = [
+  { level: 1, minXp: 0, title: '새싹 독서가', emoji: '🌱' },
+  { level: 2, minXp: 100, title: '호기심 탐험가', emoji: '🔍' },
+  { level: 3, minXp: 200, title: '어휘 마법사', emoji: '✨' },
+  { level: 4, minXp: 300, title: '교양 척척박사', emoji: '🎓' },
+  { level: 5, minXp: 400, title: '생각 대장장이', emoji: '🏆' },
+  { level: 6, minXp: 500, title: '전설의 쏙독왕', emoji: '👑' },
 ];
 
 export function getLevelInfo(totalXp: number) {
-  const level = Math.floor(totalXp / 100) + 1;
+  const level = Math.min(LEVEL_TITLES.length, Math.floor(totalXp / 100) + 1);
   const idx = Math.min(LEVEL_TITLES.length - 1, level - 1);
-  const currentLevelXp = totalXp % 100;
+  const currentLevelXp = level >= LEVEL_TITLES.length ? 100 : totalXp % 100;
   return {
     level,
+    maxLevel: LEVEL_TITLES.length,
     title: LEVEL_TITLES[idx].title,
     emoji: LEVEL_TITLES[idx].emoji,
     currentLevelXp,

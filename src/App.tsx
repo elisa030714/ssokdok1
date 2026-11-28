@@ -478,19 +478,21 @@ export function App() {
     showToast('🔍 2단계 어휘·한자어 확인 완료! (+5 XP)');
   };
 
-  // 필수 3단계: 맥락 이해 퀴즈 완료 -> 모든 자투리 확장 활동 잠금 해제!
+  // 필수 3단계: 맥락 이해 퀴즈 완료 -> 모든 자투리 확장 활동 잠금 해제! (복습 시 10 XP)
   const handleCompleteStep3Quiz = async ({
     passage,
     correctCount,
     totalCount,
     answers,
     wrongTopics,
+    isReview,
   }: {
     passage: ReadingPassage;
     correctCount: number;
     totalCount: number;
     answers: QuestionAnswerDetail[];
     wrongTopics: string[];
+    isReview: boolean;
   }) => {
     const nextRoutine: DailyRoutineProgress = {
       passageId: passage.id,
@@ -501,27 +503,28 @@ export function App() {
     setRoutineProgress(nextRoutine);
     saveRoutineState(currentStudent.id, nextRoutine);
 
+    const earnedXp = isReview ? 10 : passage.xpReward;
     const score = Math.round((correctCount / Math.max(1, totalCount)) * 100);
     const prev = currentStudent;
     const { updatedStudent, savedLog, newBadge } = await recordLearningActivity(prev, {
       activityType: 'quiz',
       step: '어휘퀴즈',
       contentId: passage.id,
-      contentTitle: passage.title,
+      contentTitle: isReview ? `${passage.title} (복습)` : passage.title,
       category: passage.category,
-      xpEarned: passage.xpReward,
+      xpEarned: earnedXp,
       score,
       correctCount,
       totalQuestions: totalCount,
       answers,
       wrongTopics,
-      isPassageCompletion: true,
+      isPassageCompletion: !isReview,
     });
     applyActivityWithCelebration(
       prev,
       updatedStudent,
       savedLog,
-      '🔓 기본 루틴 1~3단계 완주!',
+      isReview ? '🔄 지문 복습 완료! (+10 XP)' : '🔓 기본 루틴 1~3단계 완주!',
       `"${passage.title}" 정답률 ${score}%! 이제 십자말풀이·토론·진로 코너가 모두 열렸어요!`,
       newBadge
     );
@@ -617,15 +620,15 @@ export function App() {
     );
   };
 
-  const handleCompleteCareer = async (career: CareerProfile) => {
+  const handleCompleteCareerRead = async (career: CareerProfile) => {
     const prev = currentStudent;
     const { updatedStudent, savedLog, newBadge } = await recordLearningActivity(prev, {
       activityType: 'career',
       step: '진로탐구',
       contentId: career.id,
-      contentTitle: `${career.title} 인터뷰 탐구`,
+      contentTitle: `${career.title} 인터뷰 읽기`,
       category: career.recommendedTopic,
-      xpEarned: career.xpReward,
+      xpEarned: 5,
       totalQuestions: 0,
       answers: [],
     });
@@ -633,8 +636,44 @@ export function App() {
       prev,
       updatedStudent,
       savedLog,
-      '진로 인터뷰 탐구 완료!',
-      `${career.title} 멘토의 이야기를 읽었어요!`,
+      '진로 인터뷰 읽기 완료! (+5 XP)',
+      `${career.title} 멘토에게 직접 질문하면 +5 XP를 더 받을 수 있어요!`,
+      newBadge
+    );
+  };
+
+  const handleAskCareerQuestion = async (
+    career: CareerProfile,
+    question: string,
+    answer: string
+  ) => {
+    const prev = currentStudent;
+    const { updatedStudent, savedLog, newBadge } = await recordLearningActivity(prev, {
+      activityType: 'career',
+      step: '진로탐구',
+      contentId: `${career.id}-qa`,
+      contentTitle: `${career.title} 추가 인터뷰 질문`,
+      category: career.recommendedTopic,
+      xpEarned: 5,
+      totalQuestions: 1,
+      correctCount: 1,
+      score: 100,
+      answers: [
+        {
+          questionId: `${career.id}-qa`,
+          question,
+          selectedAnswer: question,
+          correctAnswer: answer,
+          isCorrect: true,
+        },
+      ],
+    });
+    applyActivityWithCelebration(
+      prev,
+      updatedStudent,
+      savedLog,
+      '꼬마 기자 질문 완료! (+5 XP)',
+      `${career.title} 멘토에게 멋진 질문을 건네 보았어요!`,
       newBadge
     );
   };
@@ -779,6 +818,7 @@ export function App() {
           <ReadingView
             key={readingJumpKey}
             passages={passages}
+            logs={logs}
             selectedPassageId={selectedPassageId}
             onSelectPassageId={setSelectedPassageId}
             routineProgress={routineProgress}
@@ -817,7 +857,8 @@ export function App() {
           <CareerView
             careers={SAMPLE_CAREERS}
             student={currentStudent}
-            onCompleteCareer={handleCompleteCareer}
+            onCompleteCareerRead={handleCompleteCareerRead}
+            onAskCareerQuestion={handleAskCareerQuestion}
             onGoToReading={() => setActiveTab('reading')}
           />
         )}

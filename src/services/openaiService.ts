@@ -136,28 +136,32 @@ export function getBalancedPassageRecommendations(
   const unreadCategories = FIVE_TOPICS.filter((t) => !readCatSet.has(t));
   const completedSet = new Set(student.completedIds);
 
-  // 1) 흥미 유지용 추천: 선호 분야 중 아직 안 읽은 글 우선
+  // 1) 흥미 유지용 추천: 선호 분야 중 '아직 안 푼 글' 최우선 -> 없으면 전체 미완료 글 중 선택 (이미 푼 글 우선 추천 방지)
   const preferredList = student.interests.length > 0 ? student.interests : (['문학·인문'] as TopicCategory[]);
   const interestPassage =
     passages.find((p) => preferredList.includes(p.category) && !completedSet.has(p.id)) ||
+    passages.find((p) => !completedSet.has(p.id)) ||
     passages.find((p) => preferredList.includes(p.category)) ||
     passages[0] ||
     null;
 
-  // 2) 편독 탈출용 추천: (1순위) 안 읽어본 분야 + 비선호 분야 -> (2순위) 안 읽어본 분야 -> (3순위) 비선호 분야
+  // 2) 편독 탈출용 추천: 안 읽어본 분야의 '아직 안 푼 글' 최우선 -> 다른 미완료 글 -> 완료된 글
   const unreadNonPreferred = unreadCategories.filter((c) => !preferredList.includes(c));
   const nonPreferred = FIVE_TOPICS.filter((c) => !preferredList.includes(c));
 
-  let exploreCategory: TopicCategory | undefined =
-    unreadNonPreferred.find((c) => passages.some((p) => p.category === c)) ||
-    unreadCategories.find((c) => passages.some((p) => p.category === c)) ||
-    nonPreferred.find((c) => passages.some((p) => p.category === c));
+  const exploreCategory: TopicCategory | undefined =
+    unreadNonPreferred.find((c) => passages.some((p) => p.category === c && !completedSet.has(p.id))) ||
+    unreadCategories.find((c) => passages.some((p) => p.category === c && !completedSet.has(p.id))) ||
+    nonPreferred.find((c) => passages.some((p) => p.category === c && !completedSet.has(p.id)));
 
-  // 만약 모든 분야에 해당 지문이 없으면 완료하지 않은 다른 지문 추천
   const explorePassage =
     (exploreCategory &&
-      (passages.find((p) => p.category === exploreCategory && !completedSet.has(p.id)) ||
-        passages.find((p) => p.category === exploreCategory))) ||
+      passages.find(
+        (p) =>
+          p.category === exploreCategory &&
+          !completedSet.has(p.id) &&
+          p.id !== interestPassage?.id
+      )) ||
     passages.find((p) => p.id !== interestPassage?.id && !completedSet.has(p.id)) ||
     passages.find((p) => p.id !== interestPassage?.id) ||
     passages[0] ||
@@ -299,31 +303,217 @@ export async function fetchQuizExplanationFeedback(params: {
   return content || fallbackMsg;
 }
 
-// 토론 의견 작성 시 다양한 관점을 넓혀 주는 AI 코멘트 보조 (실패 시 로컬 피드백 반환)
-export async function fetchDebatePerspectiveFeedback(params: {
+// 욕설 및 성의 없는 무의미한 입력 로컬 1차 필터
+const PROFANITY_LIST = ['시발', '씨발', '병신', '개새', '존나', '좆', '미친놈', '꺼져', '닥쳐', '바보멍청이'];
+const LOW_EFFORT_PATTERNS = [
+  '몰라',
+  '몰라요',
+  '모름',
+  '모르겠',
+  '아무거나',
+  '글쎄',
+  '귀찮',
+  '패스',
+  '없음',
+  '없어요',
+  '그냥',
+  'ㅇㅇ',
+  'ㄴㄴ',
+  'ㅋㅋ',
+  'ㅎㅎ',
+  'ㄷㄷ',
+];
+
+function checkBasicTextQuality(text: string): {
+  ok: boolean;
+  reason?: 'profanity' | 'low_effort' | 'too_short';
+} {
+  const trimmed = text.trim();
+  const compact = trimmed.replace(/\s+/g, '');
+
+  if (PROFANITY_LIST.some((bad) => compact.includes(bad))) {
+    return { ok: false, reason: 'profanity' };
+  }
+  if (compact.length < 5) {
+    return { ok: false, reason: 'too_short' };
+  }
+  if (
+    LOW_EFFORT_PATTERNS.some((p) => compact === p || compact.startsWith(p)) &&
+    compact.length <= 10
+  ) {
+    return { ok: false, reason: 'low_effort' };
+  }
+  // 같은 자음/모음이나 글자 반복 체크 (예: 'ㅋㅋㅋㅋㅋ', 'aaaaa')
+  if (/^(.)\1{2,}$/.test(compact)) {
+    return { ok: false, reason: 'low_effort' };
+  }
+  return { ok: true };
+}
+
+export interface DebateEvaluationResult {
+  isValid: boolean;
+  feedback: string;
+  guidingHint?: string;
+}
+
+// 토론 댓글 검증 및 AI 관점 피드백 (성의 없는 글/욕설/무관한 글 차단 + 유도 질문 제공)
+export async function evaluateDebateComment(params: {
   topicTitle: string;
+  background: string;
   stance: '찬성' | '반대';
   opinion: string;
-}): Promise<string> {
+}): Promise<DebateEvaluationResult> {
+  const basic = checkBasicTextQuality(params.opinion);
   const opposite = params.stance === '찬성' ? '반대' : '찬성';
-  const fallbackMsg = `${params.stance} 입장의 근거를 또렷하게 표현했어요! 한 걸음 더 나아가 "${opposite} 측 친구들은 어떤 점을 걱정할까?"도 함께 떠올려 보면 생각의 깊이가 두 배로 자라납니다.`;
+
+  const defaultRetryGuide = `주제("${params.topicTitle}")에 대해 왜 ${params.stance}하는지 이유를 조금 더 구체적으로 적어 볼까요?`;
+  const defaultHint = `생각해 볼 점: 이 선택을 했을 때 우리 학교 친구들이나 주변 환경에는 어떤 좋은 점이나 불편한 점이 생길까요?`;
+
+  if (!basic.ok) {
+    return {
+      isValid: false,
+      feedback:
+        basic.reason === 'profanity'
+          ? '상대방을 존중하는 고운 말로 내 생각을 다시 적어 볼까요?'
+          : '앗, 아직 이유가 조금 부족해요! "몰라요"나 짧은 말 대신 내 생각이 담긴 이유를 한 문장으로 다시 적어 주세요.',
+      guidingHint: defaultHint,
+    };
+  }
+
+  const fallbackSuccess: DebateEvaluationResult = {
+    isValid: true,
+    feedback: `${params.stance} 입장의 근거를 또렷하게 표현했어요! 한 걸음 더 나아가 "${opposite} 측 친구들은 어떤 점을 걱정할까?"도 함께 떠올려 보면 생각의 깊이가 두 배로 자라납니다.`,
+  };
 
   const content = await callOpenAIChat({
-    temperature: 0.6,
+    temperature: 0.4,
+    jsonMode: true,
     messages: [
       {
         role: 'system',
-        content:
-          '초등 5~6학년 토론 수업 코치로서 학생의 의견을 칭찬하고, 반대 관점이나 추가 생각 거리를 2문장으로 짧게 제안하세요.',
+        content: `당신은 초등학교 5~6학년 토론 수업 AI 코치입니다.
+학생이 적은 토론 댓글을 검사하고 반드시 JSON으로만 답하세요.
+판단 기준:
+1. 욕설·비속어·장난, "몰라요/모르겠어요/그냥" 등 성의 없는 답변, 또는 토론 주제와 전혀 무관한 내용이면 isValid: false로 판단하세요.
+2. 주제와 관련 있고 나름의 이유나 생각이 담겼으면 isValid: true로 판단하세요.
+응답 JSON 형식:
+{
+  "isValid": true 또는 false,
+  "feedback": "isValid가 false면 다시 써보라는 다정한 안내(1~2문장), true면 칭찬과 반대 관점 질문(2문장)",
+  "guidingHint": "isValid가 false일 때 학생이 생각을 떠올릴 수 있는 구체적인 힌트/유도 질문 1~2문장"
+}`,
       },
       {
         role: 'user',
-        content: `논제: ${params.topicTitle}\n학생 입장: ${params.stance}\n학생 의견: ${params.opinion}`,
+        content: `토론 논제: ${params.topicTitle}\n배경: ${params.background}\n학생 입장: ${params.stance}\n학생 댓글: ${params.opinion}`,
       },
     ],
   });
 
-  return content || fallbackMsg;
+  if (!content) return fallbackSuccess;
+
+  try {
+    const parsed = JSON.parse(content) as {
+      isValid?: boolean;
+      feedback?: string;
+      guidingHint?: string;
+    };
+    const valid = Boolean(parsed.isValid);
+    return {
+      isValid: valid,
+      feedback: parsed.feedback || (valid ? fallbackSuccess.feedback : defaultRetryGuide),
+      guidingHint: valid ? undefined : parsed.guidingHint || defaultHint,
+    };
+  } catch {
+    return fallbackSuccess;
+  }
+}
+
+export interface CareerInterviewAnswerResult {
+  isValid: boolean;
+  answer: string;
+  guidingHint?: string;
+}
+
+// 진로 탐구 학생 추가 질문 검증 및 AI 멘토 답변 생성 (무관한 질문 차단, XP 미지급)
+export async function askCareerMentorQuestion(params: {
+  careerTitle: string;
+  field: string;
+  description: string;
+  mentorName: string;
+  question: string;
+}): Promise<CareerInterviewAnswerResult> {
+  const basic = checkBasicTextQuality(params.question);
+  const sampleHint = `예를 들어 "${params.careerTitle}이(가) 되려면 어떤 공부가 도움이 되나요?" 또는 "일하면서 가장 보람찼던 순간은 언제인가요?"처럼 직업과 관련된 질문을 해 보세요!`;
+
+  if (!basic.ok) {
+    return {
+      isValid: false,
+      answer:
+        basic.reason === 'profanity'
+          ? '멘토 선생님께 예의 바르고 고운 말로 질문해 주세요!'
+          : `"${params.careerTitle}" 직업과 관련된 궁금한 점을 조금 더 구체적인 질문 문장으로 적어 볼까요?`,
+      guidingHint: sampleHint,
+    };
+  }
+
+  // 로컬 환경(API 키 미연결)용 1차 주제 무관 키워드 방어
+  const offTopicWords = ['배고파', '점심메뉴', '롤', '마인크래프트', '로블록스', '게임추천', '노래불러'];
+  const compactQ = params.question.replace(/\s+/g, '');
+  if (offTopicWords.some((w) => compactQ.includes(w))) {
+    return {
+      isValid: false,
+      answer: `지금은 "${params.careerTitle}" 직업 인터뷰 시간이에요! 이 직업이 하는 일이나 필요한 능력에 대해 질문해 볼까요?`,
+      guidingHint: sampleHint,
+    };
+  }
+
+  const fallbackAnswer: CareerInterviewAnswerResult = {
+    isValid: true,
+    answer: `좋은 질문이에요! ${params.careerTitle}로 일하다 보면 ${params.field} 분야의 지식을 바탕으로 문제를 해결할 때 큰 보람을 느껴요. 지금처럼 호기심을 가지고 『북돋움』 글들을 꾸준히 읽으면 멋진 밑거름이 될 거예요!`,
+  };
+
+  const content = await callOpenAIChat({
+    temperature: 0.5,
+    jsonMode: true,
+    messages: [
+      {
+        role: 'system',
+        content: `당신은 초등학생에게 진로를 소개하는 "${params.mentorName}(${params.careerTitle})"입니다.
+학생의 질문이 이 직업(${params.careerTitle}, ${params.field})과 관련이 있는지 판단하고 JSON으로만 응답하세요.
+1. 욕설, "몰라요/ㅇㅇ" 등 성의 없는 글, 또는 해당 직업·진로·공부와 전혀 무관한 질문(예: 오늘 점심 뭐예요, 게임 얘기 등)이면 isValid: false로 하고 다른 질문을 유도하세요.
+2. 직업과 관련된 질문이면 isValid: true로 하고, 초등 5~6학년 눈높이에 맞게 2~3문장으로 따뜻하게 답변하세요.
+JSON 형식:
+{
+  "isValid": true 또는 false,
+  "answer": "isValid가 true면 멘토의 답변, false면 관련 질문을 다시 해 보라는 안내",
+  "guidingHint": "isValid가 false일 때 추천하는 질문 예시 1~2개"
+}`,
+      },
+      {
+        role: 'user',
+        content: `직업 설명: ${params.description}\n학생 질문: ${params.question}`,
+      },
+    ],
+  });
+
+  if (!content) return fallbackAnswer;
+
+  try {
+    const parsed = JSON.parse(content) as {
+      isValid?: boolean;
+      answer?: string;
+      guidingHint?: string;
+    };
+    const valid = Boolean(parsed.isValid);
+    return {
+      isValid: valid,
+      answer: parsed.answer || (valid ? fallbackAnswer.answer : '직업과 관련된 질문을 다시 적어 보세요!'),
+      guidingHint: valid ? undefined : parsed.guidingHint || sampleHint,
+    };
+  } catch {
+    return fallbackAnswer;
+  }
 }
 
 // 주제/난이도 기반 맞춤형 보조 지문·퀴즈 생성 (Fallback 내장)

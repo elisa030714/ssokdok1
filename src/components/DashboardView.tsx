@@ -137,8 +137,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       tab: 'career',
       emoji: '🧭',
       title: '진로 및 직업 인터뷰',
-      desc: '단원 주제와 연결된 현직 멘토 Q&A 탐구',
-      xp: '+20 XP',
+      desc: '인터뷰 읽기(+5 XP) & AI 멘토 질문(+5 XP)',
+      xp: '+10 XP',
       accent: 'hover:border-rose-400',
     },
     {

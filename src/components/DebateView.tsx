@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Send, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { AlertCircle, Send, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
 import type { DebateComment, DebateTopic, StudentProfile } from '../types/ssokdok';
 import type { DebateVoteCounts } from '../services/firebaseService';
-import { fetchDebatePerspectiveFeedback } from '../services/openaiService';
+import { evaluateDebateComment } from '../services/openaiService';
 
 interface DebateViewProps {
   topics: DebateTopic[];
@@ -33,6 +33,10 @@ export const DebateView: React.FC<DebateViewProps> = ({
   const [commentText, setCommentText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [latestFeedback, setLatestFeedback] = useState<string | null>(null);
+  const [retryGuide, setRetryGuide] = useState<{
+    message: string;
+    hint?: string;
+  } | null>(null);
 
   const currentTopic = topics.find((t) => t.id === selectedTopicId) || topics[0];
   if (!currentTopic) return null;
@@ -51,14 +55,28 @@ export const DebateView: React.FC<DebateViewProps> = ({
     e.preventDefault();
     if (!commentText.trim()) return;
     setSubmitting(true);
+    setRetryGuide(null);
+    setLatestFeedback(null);
+
     const trimmed = commentText.trim();
-    const feedback = await fetchDebatePerspectiveFeedback({
+    const evaluation = await evaluateDebateComment({
       topicTitle: currentTopic.title,
+      background: currentTopic.background,
       stance: stanceInput,
       opinion: trimmed,
     });
-    setLatestFeedback(feedback);
-    await onAddComment(currentTopic.id, stanceInput, trimmed, feedback);
+
+    if (!evaluation.isValid) {
+      setRetryGuide({
+        message: evaluation.feedback,
+        hint: evaluation.guidingHint,
+      });
+      setSubmitting(false);
+      return;
+    }
+
+    setLatestFeedback(evaluation.feedback);
+    await onAddComment(currentTopic.id, stanceInput, trimmed, evaluation.feedback);
     setCommentText('');
     setSubmitting(false);
   };
@@ -83,6 +101,7 @@ export const DebateView: React.FC<DebateViewProps> = ({
                 onClick={() => {
                   setSelectedTopicId(t.id);
                   setLatestFeedback(null);
+                  setRetryGuide(null);
                 }}
                 className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer ${
                   active
@@ -230,6 +249,22 @@ export const DebateView: React.FC<DebateViewProps> = ({
             </button>
           </div>
         </form>
+
+        {/* AI 재작성 유도 안내 (성의 없는 답변/욕설/무관한 글 차단 시) */}
+        {retryGuide && (
+          <div className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-300 text-xs sm:text-sm text-rose-950 space-y-2">
+            <p className="font-black text-rose-800 flex items-center gap-1.5">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>AI 토론 코치: 댓글을 다시 적어 볼까요? (XP 미등록)</span>
+            </p>
+            <p className="font-bold leading-relaxed">{retryGuide.message}</p>
+            {retryGuide.hint && (
+              <p className="text-xs font-extrabold bg-white/85 p-3 rounded-xl border border-rose-200 text-slate-800">
+                💡 {retryGuide.hint}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* AI 토론 관점 피드백 */}
         {latestFeedback && (

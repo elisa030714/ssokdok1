@@ -92,7 +92,7 @@ export const WelcomeLauncher: React.FC<WelcomeLauncherProps> = ({
           {!isGoogleLoggedIn ? (
             <>
               <h1 className="text-2xl sm:text-3xl font-black text-slate-900">
-                아침 5분 문해력 루틴, 쏙독
+                하루 5분 문해력 루틴, 쏙독
               </h1>
               <p className="text-sm font-semibold text-slate-500">
                 Google 계정으로 로그인하여 오늘의 학습을 시작하세요.

@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { Award, CheckCircle2, Flame, Sparkles, Star } from 'lucide-react';
+import { Award, CheckCircle2, Flame, Lock, Sparkles, Star } from 'lucide-react';
 import type {
   DifficultyLevel,
   LearningLog,
   StudentProfile,
   TopicCategory,
 } from '../types/ssokdok';
-import { getLevelInfo } from '../data/sampleData';
+import { getLevelInfo, LEVEL_TITLES } from '../data/sampleData';
 
 interface MyPageViewProps {
   student: StudentProfile;
@@ -41,9 +41,11 @@ export const MyPageView: React.FC<MyPageViewProps> = ({
 }) => {
   const [nameInput, setNameInput] = useState(student.name);
   const [savedMsg, setSavedMsg] = useState(false);
+  const [profileTab, setProfileTab] = useState<'summary' | 'levels'>('summary');
 
   const levelInfo = getLevelInfo(student.totalXp);
-  const remainToNext = 100 - levelInfo.currentLevelXp;
+  const remainToNext =
+    levelInfo.level >= levelInfo.maxLevel ? 0 : 100 - levelInfo.currentLevelXp;
   const readSet = new Set(readCategories);
 
   const handleSaveName = async (e: React.FormEvent) => {
@@ -93,49 +95,128 @@ export const MyPageView: React.FC<MyPageViewProps> = ({
           </button>
         </div>
 
-        {/* 핵심 스탯 3칸: 레벨·경험치·연속 공부일수 */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-200 space-y-1.5">
-            <p className="text-xs font-extrabold text-emerald-800">내 레벨 & 경험치</p>
-            <p className="text-2xl font-black text-emerald-700">
-              Lv.{levelInfo.level}{' '}
-              <span className="text-sm font-bold text-slate-600">({student.totalXp} XP)</span>
-            </p>
-            <div className="w-full h-2.5 bg-emerald-200 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-emerald-500 rounded-full transition-all duration-500"
-                style={{ width: `${levelInfo.progressPercent}%` }}
-              />
-            </div>
-            <p className="text-[11px] font-bold text-emerald-800">
-              다음 레벨까지 {remainToNext} XP 남았어요!
-            </p>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-orange-50 border-2 border-orange-200 flex flex-col justify-center space-y-1">
-            <p className="text-xs font-extrabold text-orange-700 flex items-center gap-1">
-              <Flame className="w-4 h-4 fill-orange-500 text-orange-500" />
-              <span>연속 공부 일수</span>
-            </p>
-            <p className="text-3xl font-black text-orange-600">{student.streakDays}일 연속</p>
-            <p className="text-[11px] font-bold text-orange-800/80">
-              매일 5분씩 불꽃을 이어가요!
-            </p>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-200 flex flex-col justify-center space-y-1">
-            <p className="text-xs font-extrabold text-amber-800 flex items-center gap-1">
-              <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
-              <span>오늘 획득한 XP</span>
-            </p>
-            <p className="text-3xl font-black text-amber-800">
-              +{student.todayXp} <span className="text-sm font-bold">/ {student.dailyGoalXp} XP</span>
-            </p>
-            <p className="text-[11px] font-bold text-amber-900/80">
-              완료한 활동 총 {student.completedIds.length}개
-            </p>
-          </div>
+        {/* 내 요약 vs 전체 레벨 도감 탭 */}
+        <div className="flex gap-2 bg-[#f5f2e9] p-1 rounded-2xl w-fit">
+          <button
+            type="button"
+            onClick={() => setProfileTab('summary')}
+            className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+              profileTab === 'summary'
+                ? 'bg-white text-emerald-700 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            내 레벨 & 경험치
+          </button>
+          <button
+            type="button"
+            onClick={() => setProfileTab('levels')}
+            className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+              profileTab === 'levels'
+                ? 'bg-white text-emerald-700 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            🏆 전체 레벨 도감 (총 {levelInfo.maxLevel}레벨)
+          </button>
         </div>
+
+        {profileTab === 'summary' ? (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-200 space-y-1.5">
+              <p className="text-xs font-extrabold text-emerald-800">내 레벨 & 경험치</p>
+              <p className="text-2xl font-black text-emerald-700">
+                Lv.{levelInfo.level}{' '}
+                <span className="text-sm font-bold text-slate-600">({student.totalXp} XP)</span>
+              </p>
+              <div className="w-full h-2.5 bg-emerald-200 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                  style={{ width: `${levelInfo.progressPercent}%` }}
+                />
+              </div>
+              <p className="text-[11px] font-bold text-emerald-800">
+                {levelInfo.level >= levelInfo.maxLevel
+                  ? '👑 최고 레벨에 도달했어요!'
+                  : `다음 레벨까지 ${remainToNext} XP 남았어요!`}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-orange-50 border-2 border-orange-200 flex flex-col justify-center space-y-1">
+              <p className="text-xs font-extrabold text-orange-700 flex items-center gap-1">
+                <Flame className="w-4 h-4 fill-orange-500 text-orange-500" />
+                <span>연속 공부 일수</span>
+              </p>
+              <p className="text-3xl font-black text-orange-600">{student.streakDays}일 연속</p>
+              <p className="text-[11px] font-bold text-orange-800/80">
+                매일 5분씩 불꽃을 이어가요!
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-200 flex flex-col justify-center space-y-1">
+              <p className="text-xs font-extrabold text-amber-800 flex items-center gap-1">
+                <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
+                <span>오늘 획득한 XP</span>
+              </p>
+              <p className="text-3xl font-black text-amber-800">
+                +{student.todayXp} <span className="text-sm font-bold">/ {student.dailyGoalXp} XP</span>
+              </p>
+              <p className="text-[11px] font-bold text-amber-900/80">
+                완료한 활동 총 {student.completedIds.length}개
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-xs font-bold text-slate-500">
+              총 <strong>{levelInfo.maxLevel}레벨</strong>까지 있어요! 내가 도달한 레벨 이름만 공개되고, 아직 잠긴 레벨의 이름은 비밀이에요.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {LEVEL_TITLES.map((lv) => {
+                const isUnlocked = lv.level <= levelInfo.level;
+                const isCurrent = lv.level === levelInfo.level;
+                return (
+                  <div
+                    key={lv.level}
+                    className={`p-4 rounded-2xl border-2 flex items-center justify-between gap-3 ${
+                      isCurrent
+                        ? 'bg-emerald-50 border-emerald-500'
+                        : isUnlocked
+                        ? 'bg-[#faf8f2] border-emerald-200'
+                        : 'bg-slate-50 border-dashed border-slate-200 text-slate-400'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-xl">
+                        {isUnlocked ? lv.emoji : <Lock className="w-4 h-4 text-slate-400" />}
+                      </div>
+                      <div>
+                        <p className="text-sm font-black text-slate-900">
+                          {isUnlocked ? `Lv.${lv.level} ${lv.title}` : `Lv.${lv.level} ??? (잠김)`}
+                        </p>
+                        <p className="text-[11px] font-bold text-slate-500">
+                          {lv.minXp} XP 이상
+                        </p>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`text-[11px] font-black px-2.5 py-1 rounded-lg ${
+                        isCurrent
+                          ? 'bg-emerald-600 text-white'
+                          : isUnlocked
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-slate-200 text-slate-500'
+                      }`}
+                    >
+                      {isCurrent ? '현재 레벨' : isUnlocked ? '통과 ✓' : '미달성'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* 2. 내 아바타(이모티콘) & 이름 꾸미기 */}
