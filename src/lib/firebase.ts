@@ -62,7 +62,7 @@ export { firebaseApp, firebaseAuth, firestoreDb, googleProvider };
 // Firebase 콘솔 > Authentication > Users에서 교사 계정의 UID를 복사해 아래 배열에 넣으세요.
 // ========================================================
 export const TEACHER_UIDS: string[] = [
-  '여기에_교사_UID_입력',
+  'YHpXk5BMNch0p1eWgPDpOh3hidE2',
 ];
 
 // UID 기반 교사/학생 역할(role) 판별

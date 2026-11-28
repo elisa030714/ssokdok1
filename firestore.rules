@@ -21,7 +21,7 @@ service cloud.firestore {
     function isTeacher() {
       return isSignedIn()
         && request.auth.uid in [
-          '여기에_교사_UID_입력'
+          'YHpXk5BMNch0p1eWgPDpOh3hidE2'
         ];
     }
 
