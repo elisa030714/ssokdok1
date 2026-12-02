@@ -22,18 +22,36 @@ export const TriviaView: React.FC<TriviaViewProps> = ({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string>>({});
   const [checkedCards, setCheckedCards] = useState<Record<string, boolean>>({});
+  const [retriedCards, setRetriedCards] = useState<Record<string, boolean>>({});
+  const [retryNoticeCards, setRetryNoticeCards] = useState<Record<string, boolean>>({});
+  const [xpClaimedCards, setXpClaimedCards] = useState<Record<string, boolean>>({});
 
   const card = triviaList[selectedIndex] || triviaList[0];
   if (!card) return null;
 
-  const isCompleted = student.completedIds.includes(card.id) || checkedCards[card.id];
+  const isCompleted = student.completedIds.includes(card.id) || Boolean(xpClaimedCards[card.id]);
   const chosen = selectedAnswers[card.id] || '';
   const showResult = Boolean(checkedCards[card.id]);
+  const showRetryNotice = Boolean(retryNoticeCards[card.id]) && !showResult;
   const isCorrect = chosen === card.checkAnswer;
 
-  const handleCheckAnswer = async () => {
+  const handleCheckAnswer = () => {
     if (!chosen || checkedCards[card.id]) return;
+
+    // 1차 시도 오답 시: 바로 해설/경험치를 주지 않고 다시 풀어볼 기회 제공
+    if (chosen !== card.checkAnswer && !retriedCards[card.id]) {
+      setRetriedCards((prev) => ({ ...prev, [card.id]: true }));
+      setRetryNoticeCards((prev) => ({ ...prev, [card.id]: true }));
+      return;
+    }
+
+    setRetryNoticeCards((prev) => ({ ...prev, [card.id]: false }));
     setCheckedCards((prev) => ({ ...prev, [card.id]: true }));
+  };
+
+  const handleClaimXpAfterExplanation = async () => {
+    if (isCompleted) return;
+    setXpClaimedCards((prev) => ({ ...prev, [card.id]: true }));
     await onCompleteTrivia(card, chosen, chosen === card.checkAnswer);
   };
 
@@ -118,24 +136,39 @@ export const TriviaView: React.FC<TriviaViewProps> = ({
             ))}
           </div>
 
+          {showRetryNotice && (
+            <div className="p-3.5 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-950 text-xs sm:text-sm font-bold">
+              앗, 아쉬워요! 위 상식 내용을 한 번 더 살펴보고 다른 보기를 골라 다시 확인해 볼까요? 💪
+            </div>
+          )}
+
           {!showResult ? (
             <button
               disabled={!chosen}
               onClick={handleCheckAnswer}
               className="btn-3d w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-black text-base shadow-[0_4px_0_#15803d] disabled:shadow-none cursor-pointer"
             >
-              {isCompleted ? '다시 확인하기' : `정답 확인하고 +${card.xpReward} XP 받기!`}
+              {showRetryNotice ? '다시 정답 확인하기!' : '정답 및 해설 확인하기!'}
             </button>
           ) : (
             <div className="space-y-3">
               <div
-                className={`p-3.5 rounded-2xl text-sm font-bold ${
+                className={`p-4 rounded-2xl text-sm sm:text-base font-bold ${
                   isCorrect ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900'
                 }`}
               >
                 {isCorrect ? '딩동댕! 맞았어요! 🎉 ' : `아차! 정답은 "${card.checkAnswer}"예요! `}
                 {card.checkExplanation}
               </div>
+
+              {!isCompleted && (
+                <button
+                  onClick={handleClaimXpAfterExplanation}
+                  className="btn-3d w-full py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-900 font-black text-base shadow-[0_4px_0_#d97706] cursor-pointer"
+                >
+                  해설 확인했어요! +{card.xpReward} XP 받기 🎁
+                </button>
+              )}
 
               <div className="flex flex-col sm:flex-row gap-2.5">
                 {selectedIndex + 1 < triviaList.length && (

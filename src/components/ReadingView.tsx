@@ -92,6 +92,8 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
   const [quizIndex, setQuizIndex] = useState(0);
   const [currentInput, setCurrentInput] = useState('');
   const [answerChecked, setAnswerChecked] = useState(false);
+  const [hasRetriedCurrent, setHasRetriedCurrent] = useState(false);
+  const [retryNotice, setRetryNotice] = useState(false);
   const [answerRecords, setAnswerRecords] = useState<QuestionAnswerDetail[]>([]);
   const [aiTutorTip, setAiTutorTip] = useState<string | null>(null);
   const [loadingTip, setLoadingTip] = useState(false);
@@ -121,6 +123,8 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
     setQuizIndex(0);
     setCurrentInput('');
     setAnswerChecked(false);
+    setHasRetriedCurrent(false);
+    setRetryNotice(false);
     setAnswerRecords([]);
     setAiTutorTip(null);
   };
@@ -201,6 +205,8 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
     setQuizIndex(0);
     setCurrentInput('');
     setAnswerChecked(false);
+    setHasRetriedCurrent(false);
+    setRetryNotice(false);
     setAnswerRecords([]);
     setAiTutorTip(null);
   };
@@ -215,6 +221,15 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
 
   const handleCheckSingleQuestion = () => {
     if (!currentQuiz || !currentInput.trim() || answerChecked) return;
+
+    // 첫 번째 시도에서 틀렸을 때: 바로 정답/해설/경험치를 주지 않고 다시 풀어볼 기회 제공
+    if (!isCurrentRight && !hasRetriedCurrent) {
+      setHasRetriedCurrent(true);
+      setRetryNotice(true);
+      return;
+    }
+
+    setRetryNotice(false);
     setAnswerChecked(true);
     setAiTutorTip(null);
 
@@ -247,6 +262,8 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
       setQuizIndex((i) => i + 1);
       setCurrentInput('');
       setAnswerChecked(false);
+      setHasRetriedCurrent(false);
+      setRetryNotice(false);
       setAiTutorTip(null);
     } else {
       setSaving(true);
@@ -905,6 +922,18 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
             />
           )}
 
+          {/* 첫 시도 오답 시 다시 풀기 안내 배너 */}
+          {retryNotice && !answerChecked && (
+            <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-950 space-y-1">
+              <p className="font-black text-base">
+                앗, 조금 아쉬워요! 한 번 더 생각해 보고 다시 풀어 볼까요? 💪
+              </p>
+              <p className="text-xs sm:text-sm font-bold text-amber-800">
+                위에서 다른 답을 고르거나 입력한 뒤 '다시 정답 확인하기!'를 눌러 주세요.
+              </p>
+            </div>
+          )}
+
           {/* 해설 확인 및 AI 보충 설명 (문제보다 크게 강조!) */}
           {answerChecked && (
             <div
@@ -958,7 +987,7 @@ export const ReadingView: React.FC<ReadingViewProps> = ({
               disabled={!currentInput.trim()}
               className="btn-3d w-full py-4 rounded-2xl bg-teal-600 hover:bg-teal-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-black text-lg shadow-[0_5px_0_#0f766e] disabled:shadow-none cursor-pointer"
             >
-              정답 및 해설 확인하기!
+              {retryNotice ? '다시 정답 확인하기!' : '정답 및 해설 확인하기!'}
             </button>
           ) : (
             <button
